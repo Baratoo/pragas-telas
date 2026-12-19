@@ -1,0 +1,85 @@
+# Pragas Telas
+
+App web 100% gratuito, estilo servidor do Discord, para o Pragas Club compartilhar telas
+enquanto a call de voz rola em outro lugar. Nick → lobby com 4 salas fixas → sala
+(máx. 6) → compartilhar a própria tela e assistir à dos outros. Só vídeo: sem chat,
+sem áudio, sem contas.
+
+- O que faz e o que não faz: @docs/PRD.md
+- Mensagens WebSocket: @docs/PROTOCOLO.md
+- Por que cada decisão e limites do plano gratuito: docs/DECISOES.md
+
+## Ambiente
+- Windows, terminal **PowerShell**. Projeto em `D:\pragas-telas`.
+- Não use comandos de bash (`rm`, `cp`, `export`, `jq`, `&&`). Use PowerShell ou scripts Node `.mjs`.
+- Caminhos em configs e imports sempre com `/`.
+- Node >= 22.19 (exigência do wrangler 4). Branch principal: `main`.
+- Responda sempre em português do Brasil.
+
+## Comandos
+- Dev: `npx wrangler dev` → http://localhost:8787
+- Testes: `npm test` (vitest)
+- Lint/tipos: `npm run lint` (tsc --noEmit)
+- Tipos do Worker: `npm run cf-typegen` (rode após mudar o wrangler.jsonc)
+- Deploy: `npx wrangler deploy`, **só com confirmação explícita do usuário na hora**
+
+## Estrutura
+- `src/compartilhado/protocolo.ts`: tipos das mensagens (fonte única, espelha PROTOCOLO.md)
+- `src/servidor/`: Worker (`/ws`, `/api/ice`) e o Durable Object único
+- `src/cliente/rtc/`: WebRTC atrás da interface `Transporte`
+- `src/cliente/ui/`: telas, `tema.css`
+- `public/`: logo e favicon · `tests/`: vitest · `docs/`: PRD, protocolo, decisões
+
+## Arquitetura (decidida; não mudar sem propor e esperar aprovação)
+- Cloudflare Worker + static assets + **1 único Durable Object** (backend SQLite,
+  `new_sqlite_classes`) para presença e repasse de sinalização via WebSocket.
+  Nunca criar um DO por sala.
+- WebSocket Hibernation API no DO (`ctx.acceptWebSocket`, `serializeAttachment`).
+- Front em TypeScript com Vite.
+- WebRTC P2P em mesh. O espectador só conecta a quem clicou "Assistir" (sob demanda).
+- Captura sempre com `getDisplayMedia({ video: ..., audio: false })`.
+- STUN/TURN da Cloudflare. Credenciais TURN geradas **no servidor** em `/api/ice`; a chave
+  nunca vai ao navegador. Sem TURN, funciona só com `stun:stun.cloudflare.com:3478`.
+- Máximo de 6 pessoas por sala. Senha opcional do servidor via variável de ambiente
+  (digitada junto com o nick).
+- O servidor só repassa `sinal`; **nunca** interpreta SDP/ICE.
+- Celular só assiste.
+- Tudo dentro do plano gratuito da Cloudflare. Se algo exigir plano pago: PARE e avise.
+
+## Regras de trabalho
+- Conferir a documentação atual (Cloudflare, MDN, Claude Code) antes de usar comando, API
+  ou configuração.
+- Dependências permitidas: vite, typescript, wrangler, vitest e tipos. Qualquer outra,
+  pergunte antes.
+- NUNCA rodar deploy, `wrangler login`, criação de chave TURN ou qualquer ação na conta
+  Cloudflare sem confirmação explícita naquele momento.
+- Nunca ler nem editar `.dev.vars` ou `.env` (há um hook que bloqueia).
+- Commits pequenos em português: `etapa N: descrição`.
+- Ao fim de cada etapa: lint + testes, resumo em 3 linhas (pronto / testar manualmente /
+  falta) e PARAR até o usuário dizer "segue".
+
+## Tema visual (Pragas Club)
+Logo `public/pragas-logo.png`: rato cinza de óculos escuros e cachecol roxo, num selo
+circular preto. Escuro, preto e roxo, com o rato de mascote.
+
+| Variável | Cor | Uso |
+|---|---|---|
+| `--cor-fundo` | #0B090C | fundo da página |
+| `--cor-superficie` | #15111A | cards, painéis |
+| `--cor-borda` | #2A2233 | bordas finas |
+| `--cor-roxo` | #6B34A8 | botão "Compartilhar", destaques |
+| `--cor-roxo-claro` | #9B5FD6 | hover, selo "AO VIVO" |
+| `--cor-roxo-profundo` | #3D1F66 | fundos de destaque |
+| `--cor-texto` | #F2EEF6 | texto principal |
+| `--cor-texto-2` | #A9A2B3 | texto secundário |
+| `--cor-cinza-rato` | #8E9096 | detalhes neutros |
+| `--cor-dourado` | #C9A27A | detalhe fino, com muita moderação |
+
+Regras:
+- Tema escuro sempre; cantos arredondados e bordas finas.
+- Nenhuma cor fora da paleta. Todas as cores são variáveis CSS em **um** arquivo:
+  `src/cliente/ui/tema.css`.
+- Selo "AO VIVO" em roxo claro; "Compartilhar" em roxo principal; "Parar" em vermelho
+  discreto (única exceção, definida como variável em `tema.css`).
+- Logo no topo do lobby e como favicon. Título da aba: "Pragas Telas".
+- Toda a interface em português do Brasil.

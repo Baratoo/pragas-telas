@@ -32,7 +32,8 @@ transmissão** (jogo, vídeo, aba). Sem microfone, sem chat, sem contas.
 - `src/cliente/ui/`: telas, `tema.css`
 - `public/`: `pragas-logo.png` (original, não alterar) e versões pequenas (`favicon.ico`,
   `favicon-32.png`, `favicon-192.png`, `logo-256.png`) geradas por `scripts/gerar-favicons.ps1`
-- `scripts/`: `dev.mjs`, `testar-hello.mjs`, `testar-presenca.mjs` (testes de ponta a ponta com o dev rodando)
+- `scripts/`: `dev.mjs`, `testar-hello.mjs`, `testar-presenca.mjs`, `testar-salas.mjs` (testes de ponta a ponta com o dev rodando)
+- Commits no PowerShell 5.1: use `git commit -F arquivo` (aspas duplas em `-m` quebram os argumentos)
 - `tests/`: vitest · `docs/`: PRD, protocolo, plano, decisões
 - Nicks na UI: sempre texto (`el()`/`textContent`), nunca `innerHTML` (há teste)
 

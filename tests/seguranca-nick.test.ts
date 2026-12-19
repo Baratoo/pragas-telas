@@ -68,4 +68,18 @@ describe('segurança dos nicks', () => {
 		expect(tags(li2)).not.toContain('img');
 		expect(textos(li2)).toContain(NICK_MALICIOSO);
 	});
+
+	it('a área de tela da sala exibe o nick como texto puro', async () => {
+		const { areaTela } = await import('../src/cliente/ui/telaSala');
+		const fig = areaTela({ id: 'x', nick: NICK_MALICIOSO, ao_vivo: false, audio: false }, 'eu') as unknown as NoFalso;
+		// A única <img> é o rato decorativo do placeholder (src fixo), nunca vinda do nick.
+		const imgs: NoFalso[] = [];
+		const coletar = (n: NoFalso) => {
+			if (n.tag === 'img') imgs.push(n);
+			n.filhos.forEach((f) => 'tag' in f && coletar(f));
+		};
+		coletar(fig);
+		expect(imgs.map((i) => i.attrs.src)).toEqual(['/favicon-192.png']);
+		expect(textos(fig)).toContain(NICK_MALICIOSO);
+	});
 });

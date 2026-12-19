@@ -7,7 +7,7 @@ export const TEXTO_ERRO: Record<CodigoErro, string> = {
 	nick_invalido: 'Nick inválido: use de 1 a 20 caracteres.',
 	codigo_invalido: 'Código do servidor incorreto.',
 	sala_inexistente: 'Essa sala não existe.',
-	sala_cheia: 'Sala cheia (máximo de 6 pessoas).',
+	sala_cheia: 'Essa sala está cheia (máximo de 6 pessoas). Escolha outra.',
 	fora_da_sala: 'Entre numa sala primeiro.',
 	alvo_invalido: 'Essa pessoa não está mais disponível.',
 };

@@ -19,8 +19,8 @@ que é a fonte única da verdade e precisa espelhar este documento.
 | tipo | campos | efeito |
 |---|---|---|
 | `hello` | `nick: string`, `codigo?: string` | Identifica a conexão. O nick é normalizado (NFC, sem espaços nas pontas) e precisa ter de 1 a 20 caracteres, sem caracteres de controle. Se já houver alguém com o mesmo nick (sem diferenciar maiúsculas), o servidor acrescenta um sufixo: "Léo", "Léo (2)", "Léo (3)", cortando o nick para o total caber em 20. O cliente descobre o próprio nick final procurando seu `id` no `lobby`. Um `hello` repetido só reenvia `bem_vindo` + `lobby`. `codigo` é obrigatório se o servidor tiver senha. Responde `bem_vindo` + `lobby`. |
-| `entrar` | `sala: string` | Entra na sala (`"sala-1"` a `"sala-4"`). Se já estiver em outra, sai dela antes. Máximo de 6 por sala. |
-| `sair` | `{}` | Sai da sala atual e volta ao lobby. Encerra os `assistir` envolvidos. |
+| `entrar` | `sala: string` | Entra na sala (`"sala-1"` a `"sala-4"`). Se já estiver em outra, sai dela antes (e deixa de estar ao vivo). O **servidor** valida o máximo de 6 por sala: a 7ª pessoa recebe `erro {codigo: "sala_cheia"}` e continua onde estava. Entrar na sala em que já está não muda nada. |
+| `sair` | `{}` | Sai da sala atual e volta para `no_lobby`. Sem efeito se já estiver no lobby. Encerra os `assistir` envolvidos (etapa 5). |
 | `compartilhando` | `ativo: boolean`, `audio: boolean` | Marca ou desmarca o próprio `ao_vivo`. `audio` diz se a transmissão tem faixa de áudio de verdade. Com `ativo: false`, o servidor grava `audio: false`. Só funciona dentro de uma sala. |
 | `assistir` | `alvo: string` | Pede para assistir `alvo`, que precisa estar na mesma sala e `ao_vivo`. |
 | `parar_assistir` | `alvo: string` | Deixa de assistir `alvo`. |
@@ -39,6 +39,11 @@ que é a fonte única da verdade e precisa espelhar este documento.
 
 `pedido_assistir` e `fim_assistir` foram aprovados em 2026-12-19. Eles existem para que
 o servidor nunca precise montar nem interpretar o conteúdo de `sinal`.
+
+## Link direto da sala (só no cliente)
+`#/sala/1` a `#/sala/4` na URL. Quem abre o link digita o nick e, depois do `bem_vindo`,
+o cliente envia `entrar` para essa sala. O hash acompanha a sala atual, e voltar/avançar
+do navegador troca de sala. Não há mensagem nova no protocolo.
 
 ## Segurança dos nicks
 O nick é texto digitado por outras pessoas. A UI **sempre** exibe nicks com `textContent`

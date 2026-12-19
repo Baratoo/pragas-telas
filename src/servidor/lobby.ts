@@ -3,7 +3,7 @@
 // então nada se perde quando o objeto hiberna. Sem timers/alarms (impediriam a hibernação).
 import { DurableObject } from 'cloudflare:workers';
 import { lerMensagemCliente, type CodigoErro, type MensagemServidor } from '../compartilhado/protocolo';
-import { escolherNick, montarLobby, novaSessao, type Sessao } from './presenca';
+import { entrarNaSala, escolherNick, montarLobby, novaSessao, sairDaSala, type Sessao } from './presenca';
 
 export class Lobby extends DurableObject<Env> {
 	async fetch(request: Request): Promise<Response> {
@@ -41,8 +41,24 @@ export class Lobby extends DurableObject<Env> {
 				this.difundirLobby();
 				return;
 			}
+			case 'entrar': {
+				const antes = sessao.sala;
+				const erro = entrarNaSala(sessao, msg.sala, this.sessoes());
+				if (erro) return this.erro(ws, erro);
+				if (sessao.sala === antes) return; // já estava nessa sala
+				// Etapa 5: avisar com fim_assistir quem assistia/era assistido na sala anterior.
+				ws.serializeAttachment(sessao);
+				this.difundirLobby();
+				return;
+			}
+			case 'sair': {
+				if (!sairDaSala(sessao)) return; // já estava no lobby: nada a fazer
+				ws.serializeAttachment(sessao);
+				this.difundirLobby();
+				return;
+			}
 			default:
-				// entrar/sair/compartilhando/assistir/sinal: próximas etapas.
+				// compartilhando/assistir/parar_assistir/sinal: próximas etapas.
 				return;
 		}
 	}

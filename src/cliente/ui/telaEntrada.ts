@@ -9,6 +9,8 @@ export type TelaEntrada = {
 	/** Mostra uma mensagem de status (ou de erro). */
 	status(texto: string, erro?: boolean): void;
 	ocupado(sim: boolean): void;
+	/** Mostra para qual sala o link direto vai levar (ou esconde, com null). */
+	destino(nomeSala: string | null): void;
 };
 
 export function lerNickSalvo(): string {
@@ -47,6 +49,7 @@ export function criarTelaEntrada(aoEntrar: (nick: string, codigo: string) => voi
 
 	const botao = el('button', { type: 'submit', class: 'botao botao-primario' }, 'Entrar');
 	const status = el('p', { class: 'status', role: 'status', 'aria-live': 'polite' });
+	const destino = el('p', { class: 'destino', hidden: '' });
 
 	const formulario = el(
 		'form',
@@ -75,6 +78,7 @@ export function criarTelaEntrada(aoEntrar: (nick: string, codigo: string) => voi
 		el('h1', { class: 'titulo', id: 'titulo-app' }, 'Pragas Telas'),
 		el('p', { class: 'subtitulo' }, 'As telas do Pragas Club'),
 		el('div', { class: 'detalhe-dourado', 'aria-hidden': 'true' }),
+		destino,
 		formulario,
 		status,
 	);
@@ -86,6 +90,10 @@ export function criarTelaEntrada(aoEntrar: (nick: string, codigo: string) => voi
 		status(texto, erro = false) {
 			status.textContent = texto;
 			status.classList.toggle('status-erro', erro);
+		},
+		destino(nomeSala) {
+			destino.hidden = nomeSala === null;
+			destino.replaceChildren(...(nomeSala ? ['Você vai entrar direto na ', el('strong', {}, nomeSala)] : []));
 		},
 		ocupado(sim) {
 			botao.disabled = sim;

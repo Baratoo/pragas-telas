@@ -29,10 +29,26 @@ export function itemNoLobby(p: PessoaNoLobby, meuId: string): HTMLLIElement {
 	return el('li', { class: 'membro' }, el('span', { class: 'membro-nick' }, p.nick), p.id === meuId && el('span', { class: 'voce' }, '(você)'));
 }
 
-export function cartaoSala(sala: SalaLobby, meuId: string): HTMLElement {
+/** A UI só reflete o limite (o servidor é quem valida). */
+export function salaCheia(sala: SalaLobby): boolean {
+	return sala.membros.length >= LIMITE_POR_SALA;
+}
+
+export function cartaoSala(sala: SalaLobby, meuId: string, aoEntrar: (sala: SalaLobby['id']) => void = () => {}): HTMLElement {
 	const qtd = sala.membros.length;
 	const aoVivo = sala.membros.filter((m) => m.ao_vivo).length;
-	const cheia = qtd >= LIMITE_POR_SALA;
+	const cheia = salaCheia(sala);
+	const botao = el(
+		'button',
+		{
+			type: 'button',
+			class: 'botao botao-primario sala-entrar',
+			'aria-label': cheia ? `${sala.nome} está cheia` : `Entrar na ${sala.nome}`,
+			...(cheia ? { disabled: '' } : {}),
+		},
+		cheia ? 'Sala cheia' : 'Entrar',
+	);
+	botao.addEventListener('click', () => aoEntrar(sala.id));
 	return el(
 		'article',
 		{ class: `cartao sala${aoVivo > 0 ? ' sala-ao-vivo' : ''}`, 'aria-labelledby': `titulo-${sala.id}` },
@@ -45,15 +61,11 @@ export function cartaoSala(sala: SalaLobby, meuId: string): HTMLElement {
 		qtd === 0
 			? el('p', { class: 'sala-vazia' }, 'Ninguém aqui ainda')
 			: el('ul', { class: 'lista-membros' }, ...sala.membros.map((m) => itemMembro(m, meuId))),
-		el(
-			'button',
-			{ type: 'button', class: 'botao botao-primario sala-entrar', disabled: '', title: 'Entrar nas salas chega na próxima etapa' },
-			cheia ? 'Sala cheia' : 'Entrar',
-		),
+		botao,
 	);
 }
 
-export function criarTelaLobby(): TelaLobby {
+export function criarTelaLobby(aoEntrar: (sala: SalaLobby['id']) => void): TelaLobby {
 	const voce = el('span', { class: 'topo-voce' });
 	const grade = el('section', { class: 'grade-salas', 'aria-label': 'Salas' });
 	const contagemLobby = el('span', { class: 'sala-contagem' });
@@ -87,7 +99,8 @@ export function criarTelaLobby(): TelaLobby {
 		atualizar(lobby, meuId) {
 			const nick = meuNick(lobby, meuId);
 			voce.replaceChildren(...(nick ? ['Você: ', el('strong', {}, nick)] : []));
-			grade.replaceChildren(...lobby.salas.map((s) => cartaoSala(s, meuId)));
+			document.title = 'Pragas Telas';
+			grade.replaceChildren(...lobby.salas.map((s) => cartaoSala(s, meuId, aoEntrar)));
 			contagemLobby.textContent = String(lobby.no_lobby.length);
 			listaLobby.replaceChildren(
 				...(lobby.no_lobby.length === 0

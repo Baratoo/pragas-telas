@@ -347,8 +347,116 @@ body {
 	gap: 12px;
 }
 
+/* ---------- Tela de entrada: destino do link direto ---------- */
+.destino {
+	margin: -4px 0 0;
+	padding: 6px 12px;
+	border: 1px solid var(--cor-roxo);
+	border-radius: var(--raio-pilula);
+	background: var(--cor-roxo-profundo);
+	color: var(--cor-texto);
+	font-size: 0.85rem;
+}
+
+.destino strong {
+	color: var(--cor-roxo-claro);
+}
+
+/* ---------- Sala ---------- */
+.tela-sala {
+	flex: 1;
+	width: min(1280px, 100%);
+	margin: 0 auto;
+	padding: 20px 20px 32px;
+	display: flex;
+	flex-direction: column;
+	gap: 20px;
+}
+
+.sala-corpo {
+	display: grid;
+	grid-template-columns: 1fr 240px;
+	gap: 20px;
+	align-items: start;
+}
+
+.grade-telas {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+	gap: 14px;
+}
+
+.area-tela {
+	margin: 0;
+	border: var(--borda-fina);
+	border-radius: var(--raio);
+	background: var(--cor-superficie);
+	overflow: hidden;
+	display: flex;
+	flex-direction: column;
+}
+
+.area-tela-ao-vivo {
+	border-color: var(--cor-roxo-claro);
+}
+
+.area-tela-vazia {
+	aspect-ratio: 16 / 9;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 10px;
+	padding: 12px;
+	text-align: center;
+	color: var(--cor-cinza-rato);
+	font-size: 0.85rem;
+	background: radial-gradient(circle at center, var(--cor-roxo-profundo), var(--cor-fundo) 75%);
+}
+
+.area-tela-rato {
+	width: 48px;
+	height: 48px;
+	opacity: 0.45;
+	filter: grayscale(0.6);
+}
+
+.area-tela-legenda {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	padding: 8px 12px;
+	border-top: var(--borda-fina);
+}
+
+/* ---------- Aviso flutuante ---------- */
+.aviso {
+	position: fixed;
+	left: 50%;
+	bottom: 24px;
+	transform: translate(-50%, 20px);
+	max-width: min(520px, calc(100% - 32px));
+	padding: 12px 18px;
+	border: 1px solid var(--cor-roxo-claro);
+	border-radius: var(--raio-pequeno);
+	background: var(--cor-superficie);
+	color: var(--cor-texto);
+	box-shadow: 0 10px 30px var(--cor-sombra);
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity 0.2s, transform 0.2s;
+	z-index: 10;
+}
+
+.aviso-visivel {
+	opacity: 1;
+	transform: translate(-50%, 0);
+}
+
 @media (max-width: 760px) {
-	.lobby-corpo {
+	.lobby-corpo,
+	.sala-corpo {
 		grid-template-columns: 1fr;
 	}
 

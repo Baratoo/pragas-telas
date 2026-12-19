@@ -1,5 +1,14 @@
 // Lógica pura de presença: sem APIs do Workers, para poder testar com vitest em Node.
-import { nickUnico, normalizarNick, SALAS, type IdSala, type MsgLobby } from '../compartilhado/protocolo';
+import {
+	ehIdSala,
+	LIMITE_POR_SALA,
+	nickUnico,
+	normalizarNick,
+	SALAS,
+	type CodigoErro,
+	type IdSala,
+	type MsgLobby,
+} from '../compartilhado/protocolo';
 
 /** Estado de uma conexão, guardado no attachment do WebSocket (precisa ficar < 16 KB). */
 export type Sessao = {
@@ -25,6 +34,35 @@ export function escolherNick(desejado: unknown, eu: Sessao, todas: readonly Sess
 	if (!nick) return null;
 	const outros = todas.filter((s) => s.id !== eu.id && s.nick !== null).map((s) => s.nick as string);
 	return nickUnico(nick, outros);
+}
+
+/** Quantas pessoas identificadas estão na sala (sem contar `exceto`). */
+export function ocupacao(sala: IdSala, todas: readonly Sessao[], exceto?: string): number {
+	return todas.filter((s) => s.nick !== null && s.sala === sala && s.id !== exceto).length;
+}
+
+/**
+ * Coloca `eu` na sala pedida. A validação do limite acontece AQUI, no servidor.
+ * Se já estiver em outra sala, sai dela automaticamente (e deixa de estar ao vivo).
+ * Retorna o código de erro, ou null em caso de sucesso (altera `eu`).
+ */
+export function entrarNaSala(eu: Sessao, sala: unknown, todas: readonly Sessao[]): CodigoErro | null {
+	if (!ehIdSala(sala)) return 'sala_inexistente';
+	if (eu.sala === sala) return null; // já está nela: nada muda
+	if (ocupacao(sala, todas, eu.id) >= LIMITE_POR_SALA) return 'sala_cheia';
+	eu.sala = sala;
+	eu.ao_vivo = false;
+	eu.audio = false;
+	return null;
+}
+
+/** Tira `eu` da sala atual (volta para "No lobby"). Idempotente. Retorna true se mudou algo. */
+export function sairDaSala(eu: Sessao): boolean {
+	if (eu.sala === null) return false;
+	eu.sala = null;
+	eu.ao_vivo = false;
+	eu.audio = false;
+	return true;
 }
 
 /** Monta a mensagem `lobby`: as 4 salas, na ordem, com seus membros e quem está conectado sem sala. */

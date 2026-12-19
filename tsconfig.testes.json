@@ -14,5 +14,5 @@
 		"skipLibCheck": true,
 		"types": ["node"]
 	},
-	"include": ["tests/**/*.ts", "src/compartilhado/**/*.ts", "src/servidor/presenca.ts", "src/cliente/ui/dom.ts", "src/cliente/ui/telaLobby.ts"]
+	"include": ["tests/**/*.ts", "src/compartilhado/**/*.ts", "src/servidor/presenca.ts", "src/cliente/ui/dom.ts", "src/cliente/ui/telaLobby.ts", "src/cliente/ui/telaSala.ts", "src/cliente/rotas.ts"]
 }

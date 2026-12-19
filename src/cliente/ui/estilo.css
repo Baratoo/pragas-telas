@@ -195,3 +195,168 @@ body {
 	color: var(--cor-cinza-rato);
 	font-size: 0.8rem;
 }
+
+/* ---------- Lobby ---------- */
+.tela-lobby {
+	flex: 1;
+	width: min(1100px, 100%);
+	margin: 0 auto;
+	padding: 20px 20px 32px;
+	display: flex;
+	flex-direction: column;
+	gap: 20px;
+}
+
+.topo {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	padding-bottom: 16px;
+	border-bottom: var(--borda-fina);
+}
+
+.logo-topo {
+	width: 56px;
+	height: 56px;
+	flex: none;
+}
+
+.topo-titulo {
+	flex: 1;
+	min-width: 0;
+}
+
+.topo-titulo .titulo {
+	font-size: 1.35rem;
+}
+
+.subtitulo-topo {
+	margin: 0;
+	color: var(--cor-texto-2);
+	font-size: 0.85rem;
+}
+
+.topo-voce {
+	color: var(--cor-texto-2);
+	font-size: 0.9rem;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	max-width: 40%;
+}
+
+.topo-voce strong {
+	color: var(--cor-roxo-claro);
+}
+
+.lobby-corpo {
+	display: grid;
+	grid-template-columns: 1fr 260px;
+	gap: 20px;
+	align-items: start;
+}
+
+.grade-salas {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 16px;
+}
+
+.sala {
+	padding: 16px;
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	min-height: 190px;
+	background: linear-gradient(160deg, var(--cor-superficie) 55%, var(--cor-roxo-profundo));
+	transition: border-color 0.15s;
+}
+
+.sala:hover {
+	border-color: var(--cor-roxo);
+}
+
+.sala-ao-vivo {
+	border-color: var(--cor-roxo-claro);
+}
+
+.sala-topo {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.sala-nome {
+	margin: 0;
+	font-size: 1.05rem;
+}
+
+.sala-contagem {
+	padding: 1px 8px;
+	border: var(--borda-fina);
+	border-radius: var(--raio-pilula);
+	color: var(--cor-texto-2);
+	font-size: 0.8rem;
+	font-variant-numeric: tabular-nums;
+}
+
+.sala-vazia {
+	margin: 0;
+	color: var(--cor-cinza-rato);
+	font-size: 0.88rem;
+	flex: 1;
+}
+
+.lista-membros {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	flex: 1;
+}
+
+.membro {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+
+.membro-nick {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.voce {
+	color: var(--cor-cinza-rato);
+	font-size: 0.8rem;
+}
+
+.sala-entrar {
+	align-self: flex-start;
+}
+
+.no-lobby {
+	padding: 16px;
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+@media (max-width: 760px) {
+	.lobby-corpo {
+		grid-template-columns: 1fr;
+	}
+
+	.grade-salas {
+		grid-template-columns: 1fr;
+	}
+
+	.topo-voce {
+		display: none;
+	}
+}

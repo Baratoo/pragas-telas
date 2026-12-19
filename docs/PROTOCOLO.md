@@ -18,7 +18,7 @@ que é a fonte única da verdade e precisa espelhar este documento.
 
 | tipo | campos | efeito |
 |---|---|---|
-| `hello` | `nick: string`, `codigo?: string` | Identifica a conexão. Nick com 1 a 24 caracteres, sem espaços nas pontas. `codigo` é obrigatório se o servidor tiver senha. Responde `bem_vindo` + `lobby`. |
+| `hello` | `nick: string`, `codigo?: string` | Identifica a conexão. O nick é normalizado (NFC, sem espaços nas pontas) e precisa ter de 1 a 20 caracteres, sem caracteres de controle. Se já houver alguém com o mesmo nick (sem diferenciar maiúsculas), o servidor acrescenta um sufixo: "Léo", "Léo (2)", "Léo (3)", cortando o nick para o total caber em 20. O cliente descobre o próprio nick final procurando seu `id` no `lobby`. Um `hello` repetido só reenvia `bem_vindo` + `lobby`. `codigo` é obrigatório se o servidor tiver senha. Responde `bem_vindo` + `lobby`. |
 | `entrar` | `sala: string` | Entra na sala (`"sala-1"` a `"sala-4"`). Se já estiver em outra, sai dela antes. Máximo de 6 por sala. |
 | `sair` | `{}` | Sai da sala atual e volta ao lobby. Encerra os `assistir` envolvidos. |
 | `compartilhando` | `ativo: boolean`, `audio: boolean` | Marca ou desmarca o próprio `ao_vivo`. `audio` diz se a transmissão tem faixa de áudio de verdade. Com `ativo: false`, o servidor grava `audio: false`. Só funciona dentro de uma sala. |
@@ -31,7 +31,7 @@ que é a fonte única da verdade e precisa espelhar este documento.
 | tipo | campos | quando |
 |---|---|---|
 | `bem_vindo` | `id: string` | Logo após um `hello` válido. |
-| `lobby` | `salas: [{ id, nome, membros: [{ id, nick, ao_vivo, audio }] }]` | Após o `hello` e em toda mudança de presença. Sempre as 4 salas, na ordem. `audio` só é `true` quando `ao_vivo` também é; a UI mostra o ícone de som no selo AO VIVO. |
+| `lobby` | `salas: [{ id, nome, membros: [{ id, nick, ao_vivo, audio }] }]`, `no_lobby: [{ id, nick }]` | Após o `hello` e em toda mudança de presença, inclusive quando uma conexão cai. Sempre as 4 salas, na ordem. `audio` só é `true` quando `ao_vivo` também é; a UI mostra o ícone de som no selo AO VIVO. `no_lobby` lista quem está conectado (com `hello` aceito) e não está em nenhuma sala (aprovado em 2026-12-19). |
 | `sinal` | `de: string`, `dados: unknown` | Repasse de um `sinal` enviado por `de`. |
 | `erro` | `codigo: string` | Ver códigos abaixo. |
 | `pedido_assistir` | `de: string` | Enviado ao `alvo` quando `de` manda `assistir` válido. Quem compartilha cria a oferta WebRTC. |
@@ -39,6 +39,11 @@ que é a fonte única da verdade e precisa espelhar este documento.
 
 `pedido_assistir` e `fim_assistir` foram aprovados em 2026-12-19. Eles existem para que
 o servidor nunca precise montar nem interpretar o conteúdo de `sinal`.
+
+## Segurança dos nicks
+O nick é texto digitado por outras pessoas. A UI **sempre** exibe nicks com `textContent`
+(ou nós de texto) e **nunca** com `innerHTML`, `outerHTML`, `insertAdjacentHTML` ou
+`document.write`. Um teste em `tests/` garante isso.
 
 ## Códigos de erro
 

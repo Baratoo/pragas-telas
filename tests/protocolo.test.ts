@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lerMensagemCliente, lerMensagemServidor, MENSAGEM_MAX, normalizarNick, SALAS } from '../src/compartilhado/protocolo';
+import { lerMensagemCliente, lerMensagemServidor, MENSAGEM_MAX, nickUnico, normalizarNick, SALAS } from '../src/compartilhado/protocolo';
 
 const ler = (o: unknown) => lerMensagemCliente(JSON.stringify(o));
 
@@ -34,14 +34,34 @@ describe('lerMensagemCliente', () => {
 });
 
 describe('normalizarNick', () => {
-	it('apara espaços e limita tamanho', () => {
+	it('apara espaços e limita a 20 caracteres', () => {
 		expect(normalizarNick('  Rato  ')).toBe('Rato');
 		expect(normalizarNick('')).toBeNull();
 		expect(normalizarNick('   ')).toBeNull();
-		expect(normalizarNick('a'.repeat(24))).toBe('a'.repeat(24));
-		expect(normalizarNick('a'.repeat(25))).toBeNull();
+		expect(normalizarNick('a'.repeat(20))).toBe('a'.repeat(20));
+		expect(normalizarNick('a'.repeat(21))).toBeNull();
 		expect(normalizarNick('linha\nnova')).toBeNull();
 		expect(normalizarNick(42)).toBeNull();
+	});
+
+	it('normaliza acentos para NFC (Léo digitado de dois jeitos é o mesmo nick)', () => {
+		expect(normalizarNick('Le\u0301o')).toBe('Léo');
+	});
+});
+
+describe('nickUnico', () => {
+	it('mantém nick livre e acrescenta sufixo em repetidos', () => {
+		expect(nickUnico('Léo', [])).toBe('Léo');
+		expect(nickUnico('Léo', ['Léo'])).toBe('Léo (2)');
+		expect(nickUnico('Léo', ['Léo', 'Léo (2)'])).toBe('Léo (3)');
+		expect(nickUnico('léo', ['LÉO'])).toBe('léo (2)');
+	});
+
+	it('corta o nick para o total caber em 20 caracteres', () => {
+		const longo = 'abcdefghijklmnopqrst'; // 20
+		const r = nickUnico(longo, [longo]);
+		expect(r).toBe('abcdefghijklmnop (2)');
+		expect([...r].length).toBeLessThanOrEqual(20);
 	});
 });
 

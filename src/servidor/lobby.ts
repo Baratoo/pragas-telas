@@ -2,8 +2,8 @@
 // Usa a WebSocket Hibernation API; o estado de cada conexão vive no attachment do WebSocket,
 // então nada se perde quando o objeto hiberna. Sem timers/alarms (impediriam a hibernação).
 import { DurableObject } from 'cloudflare:workers';
-import { lerMensagemCliente, normalizarNick, type CodigoErro, type MensagemServidor } from '../compartilhado/protocolo';
-import { montarLobby, novaSessao, type Sessao } from './presenca';
+import { lerMensagemCliente, type CodigoErro, type MensagemServidor } from '../compartilhado/protocolo';
+import { escolherNick, montarLobby, novaSessao, type Sessao } from './presenca';
 
 export class Lobby extends DurableObject<Env> {
 	async fetch(request: Request): Promise<Response> {
@@ -26,9 +26,15 @@ export class Lobby extends DurableObject<Env> {
 
 		switch (msg.tipo) {
 			case 'hello': {
-				const nick = normalizarNick(msg.nick);
-				if (!nick) return this.erro(ws, 'nick_invalido');
+				if (sessao.nick !== null) {
+					// hello repetido: só reenvia o estado, sem trocar o nick.
+					this.enviar(ws, { tipo: 'bem_vindo', id: sessao.id });
+					this.enviar(ws, montarLobby(this.sessoes()));
+					return;
+				}
 				// Senha do servidor: etapa 9.
+				const nick = escolherNick(msg.nick, sessao, this.sessoes());
+				if (!nick) return this.erro(ws, 'nick_invalido');
 				sessao.nick = nick;
 				ws.serializeAttachment(sessao);
 				this.enviar(ws, { tipo: 'bem_vindo', id: sessao.id });
@@ -51,6 +57,11 @@ export class Lobby extends DurableObject<Env> {
 	}
 
 	async webSocketError(ws: WebSocket): Promise<void> {
+		try {
+			ws.close(1011, 'erro');
+		} catch {
+			// ignora
+		}
 		this.difundirLobby(ws);
 	}
 
@@ -58,6 +69,15 @@ export class Lobby extends DurableObject<Env> {
 
 	private sessao(ws: WebSocket): Sessao | null {
 		return (ws.deserializeAttachment() as Sessao | null) ?? null;
+	}
+
+	/** Sessões de todas as conexões abertas, menos `excluir` (conexão que está fechando). */
+	private sessoes(excluir?: WebSocket): Sessao[] {
+		return this.ctx
+			.getWebSockets()
+			.filter((w) => w !== excluir)
+			.map((w) => this.sessao(w))
+			.filter((s): s is Sessao => s !== null);
 	}
 
 	private enviar(ws: WebSocket, msg: MensagemServidor): void {
@@ -75,8 +95,7 @@ export class Lobby extends DurableObject<Env> {
 	/** Envia o lobby atual para todos os identificados, ignorando `excluir` (conexão que está fechando). */
 	private difundirLobby(excluir?: WebSocket): void {
 		const conexoes = this.ctx.getWebSockets().filter((w) => w !== excluir);
-		const sessoes = conexoes.map((w) => this.sessao(w)).filter((s): s is Sessao => s !== null);
-		const texto = JSON.stringify(montarLobby(sessoes));
+		const texto = JSON.stringify(montarLobby(this.sessoes(excluir)));
 		for (const w of conexoes) {
 			if (this.sessao(w)?.nick == null) continue;
 			try {

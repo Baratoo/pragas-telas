@@ -30,7 +30,11 @@ transmissão** (jogo, vídeo, aba). Sem microfone, sem chat, sem contas.
 - `src/servidor/`: Worker (`/ws`, `/api/ice`) e o Durable Object único
 - `src/cliente/rtc/`: WebRTC atrás da interface `Transporte`
 - `src/cliente/ui/`: telas, `tema.css`
-- `public/`: logo e favicon · `tests/`: vitest · `docs/`: PRD, protocolo, decisões
+- `public/`: `pragas-logo.png` (original, não alterar) e versões pequenas (`favicon.ico`,
+  `favicon-32.png`, `favicon-192.png`, `logo-256.png`) geradas por `scripts/gerar-favicons.ps1`
+- `scripts/`: `dev.mjs`, `testar-hello.mjs`, `testar-presenca.mjs` (testes de ponta a ponta com o dev rodando)
+- `tests/`: vitest · `docs/`: PRD, protocolo, plano, decisões
+- Nicks na UI: sempre texto (`el()`/`textContent`), nunca `innerHTML` (há teste)
 
 ## Arquitetura (decidida; não mudar sem propor e esperar aprovação)
 - Cloudflare Worker + static assets + **1 único Durable Object** (backend SQLite,

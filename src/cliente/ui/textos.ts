@@ -4,7 +4,7 @@ import type { CodigoErro } from '../../compartilhado/protocolo';
 export const TEXTO_ERRO: Record<CodigoErro, string> = {
 	mensagem_invalida: 'Algo deu errado na comunicação. Tente de novo.',
 	nao_identificado: 'Entre com seu nick primeiro.',
-	nick_invalido: 'Nick inválido: use de 1 a 24 caracteres.',
+	nick_invalido: 'Nick inválido: use de 1 a 20 caracteres.',
 	codigo_invalido: 'Código do servidor incorreto.',
 	sala_inexistente: 'Essa sala não existe.',
 	sala_cheia: 'Sala cheia (máximo de 6 pessoas).',
@@ -13,4 +13,4 @@ export const TEXTO_ERRO: Record<CodigoErro, string> = {
 };
 
 export const TEXTO_SEM_CONEXAO = 'Não foi possível conectar ao servidor. Tente de novo.';
-export const TEXTO_CONEXAO_CAIU = 'A conexão caiu. Recarregue a página para entrar de novo.';
+export const TEXTO_CONEXAO_CAIU = 'A conexão caiu. Clique em Entrar para voltar.';

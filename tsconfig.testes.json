@@ -2,7 +2,7 @@
 	// Testes (vitest em Node) e scripts. Testam só código puro (sem APIs do Workers nem do DOM).
 	"compilerOptions": {
 		"target": "es2024",
-		"lib": ["es2024"],
+		"lib": ["es2024", "DOM", "DOM.Iterable"],
 		"module": "es2022",
 		"moduleResolution": "Bundler",
 		"noEmit": true,
@@ -14,5 +14,5 @@
 		"skipLibCheck": true,
 		"types": ["node"]
 	},
-	"include": ["tests/**/*.ts", "src/compartilhado/**/*.ts", "src/servidor/presenca.ts"]
+	"include": ["tests/**/*.ts", "src/compartilhado/**/*.ts", "src/servidor/presenca.ts", "src/cliente/ui/dom.ts", "src/cliente/ui/telaLobby.ts"]
 }

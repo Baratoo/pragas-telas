@@ -12,7 +12,8 @@ export const SALAS = [
 export type IdSala = (typeof SALAS)[number]['id'];
 
 export const LIMITE_POR_SALA = 6;
-export const NICK_MAX = 24;
+/** Máximo de caracteres do nick (contando o sufixo " (2)" de nick repetido). */
+export const NICK_MAX = 20;
 export const CODIGO_MAX = 128;
 /** Tamanho máximo (caracteres) de uma mensagem recebida pelo servidor. SDP costuma ter poucos KB. */
 export const MENSAGEM_MAX = 64 * 1024;
@@ -42,7 +43,9 @@ export type Membro = { id: string; nick: string; ao_vivo: boolean; audio: boolea
 export type SalaLobby = { id: IdSala; nome: string; membros: Membro[] };
 
 export type MsgBemVindo = { tipo: 'bem_vindo'; id: string };
-export type MsgLobby = { tipo: 'lobby'; salas: SalaLobby[] };
+export type PessoaNoLobby = { id: string; nick: string };
+/** `no_lobby`: conectados (com hello aceito) que não estão em nenhuma sala. */
+export type MsgLobby = { tipo: 'lobby'; salas: SalaLobby[]; no_lobby: PessoaNoLobby[] };
 export type MsgSinalServidor = { tipo: 'sinal'; de: string; dados: unknown };
 export type MsgErro = { tipo: 'erro'; codigo: CodigoErro };
 export type MsgPedidoAssistir = { tipo: 'pedido_assistir'; de: string };
@@ -77,14 +80,30 @@ export function ehIdSala(v: unknown): v is IdSala {
 	return SALAS.some((s) => s.id === v);
 }
 
-/** Normaliza e valida um nick. Retorna o nick limpo ou null se inválido. */
+/** Normaliza (NFC, sem espaços nas pontas) e valida um nick. Retorna o nick limpo ou null se inválido. */
 export function normalizarNick(v: unknown): string | null {
 	if (typeof v !== 'string') return null;
-	const nick = v.trim();
+	const nick = v.normalize('NFC').trim();
 	if (nick.length < 1 || [...nick].length > NICK_MAX) return null;
 	// Sem caracteres de controle (inclui quebras de linha).
 	if (/[\u0000-\u001f\u007f-\u009f]/.test(nick)) return null;
 	return nick;
+}
+
+/**
+ * Garante nick único (sem diferenciar maiúsculas): "Léo", "Léo (2)", "Léo (3)"...
+ * Corta o nick base se preciso para o total caber em NICK_MAX.
+ */
+export function nickUnico(desejado: string, existentes: readonly string[]): string {
+	const chave = (s: string) => s.normalize('NFC').toLocaleLowerCase('pt-BR');
+	const usados = new Set(existentes.map(chave));
+	if (!usados.has(chave(desejado))) return desejado;
+	for (let n = 2; ; n++) {
+		const sufixo = ` (${n})`;
+		const base = [...desejado].slice(0, NICK_MAX - sufixo.length).join('').trimEnd();
+		const candidato = base + sufixo;
+		if (!usados.has(chave(candidato))) return candidato;
+	}
 }
 
 /**

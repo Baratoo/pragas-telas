@@ -8,8 +8,6 @@ export type TelaEntrada = {
 	raiz: HTMLElement;
 	/** Mostra uma mensagem de status (ou de erro). */
 	status(texto: string, erro?: boolean): void;
-	/** Troca o formulário pelo aviso de conectado. */
-	conectado(nick: string, id: string): void;
 	ocupado(sim: boolean): void;
 };
 
@@ -73,7 +71,7 @@ export function criarTelaEntrada(aoEntrar: (nick: string, codigo: string) => voi
 	const cartao = el(
 		'section',
 		{ class: 'cartao entrada', 'aria-labelledby': 'titulo-app' },
-		el('img', { class: 'logo logo-grande', src: '/pragas-logo.png', alt: 'Logo do Pragas Club: rato de óculos escuros e cachecol roxo' }),
+		el('img', { class: 'logo logo-grande', src: '/logo-256.png', width: '128', height: '128', alt: 'Logo do Pragas Club: rato de óculos escuros e cachecol roxo' }),
 		el('h1', { class: 'titulo', id: 'titulo-app' }, 'Pragas Telas'),
 		el('p', { class: 'subtitulo' }, 'As telas do Pragas Club'),
 		el('div', { class: 'detalhe-dourado', 'aria-hidden': 'true' }),
@@ -92,16 +90,6 @@ export function criarTelaEntrada(aoEntrar: (nick: string, codigo: string) => voi
 		ocupado(sim) {
 			botao.disabled = sim;
 			botao.textContent = sim ? 'Conectando…' : 'Entrar';
-		},
-		conectado(nick, id) {
-			const aviso = el(
-				'div',
-				{ class: 'conectado' },
-				el('p', {}, 'Conectado como ', el('strong', {}, nick)),
-				el('p', { class: 'discreto' }, `id ${id.slice(0, 8)} · o lobby chega na próxima etapa`),
-			);
-			formulario.replaceWith(aviso);
-			tela.status('');
 		},
 	};
 

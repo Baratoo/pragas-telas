@@ -2,11 +2,12 @@
 
 App web 100% gratuito, estilo servidor do Discord, para o Pragas Club compartilhar telas
 enquanto a call de voz rola em outro lugar. Nick → lobby com 4 salas fixas → sala
-(máx. 6) → compartilhar a própria tela e assistir à dos outros. Só vídeo: sem chat,
-sem áudio, sem contas.
+(máx. 6) → compartilhar a própria tela e assistir à dos outros. Vídeo e áudio **da
+transmissão** (jogo, vídeo, aba). Sem microfone, sem chat, sem contas.
 
 - O que faz e o que não faz: @docs/PRD.md
 - Mensagens WebSocket: @docs/PROTOCOLO.md
+- Etapas e critérios de pronto: docs/PLANO.md
 - Por que cada decisão e limites do plano gratuito: docs/DECISOES.md
 
 ## Ambiente
@@ -17,7 +18,8 @@ sem áudio, sem contas.
 - Responda sempre em português do Brasil.
 
 ## Comandos
-- Dev: `npx wrangler dev` → http://localhost:8787
+- Dev: `npm run dev` (roda `vite build --watch` + `npx wrangler dev`) → http://localhost:8787
+- Build do front: `npm run build` (gera `dist/`)
 - Testes: `npm test` (vitest)
 - Lint/tipos: `npm run lint` (tsc --noEmit)
 - Tipos do Worker: `npm run cf-typegen` (rode após mudar o wrangler.jsonc)
@@ -37,7 +39,9 @@ sem áudio, sem contas.
 - WebSocket Hibernation API no DO (`ctx.acceptWebSocket`, `serializeAttachment`).
 - Front em TypeScript com Vite.
 - WebRTC P2P em mesh. O espectador só conecta a quem clicou "Assistir" (sob demanda).
-- Captura sempre com `getDisplayMedia({ video: ..., audio: false })`.
+- Captura com `getDisplayMedia`: **áudio apenas da transmissão, nunca microfone**
+  (`getUserMedia` proibido). O áudio é opcional: checkbox "Incluir áudio", ligada por padrão.
+  Só funciona no Chrome/Edge do computador; nos outros navegadores, avisar o usuário.
 - STUN/TURN da Cloudflare. Credenciais TURN geradas **no servidor** em `/api/ice`; a chave
   nunca vai ao navegador. Sem TURN, funciona só com `stun:stun.cloudflare.com:3478`.
 - Máximo de 6 pessoas por sala. Senha opcional do servidor via variável de ambiente
@@ -79,7 +83,7 @@ Regras:
 - Tema escuro sempre; cantos arredondados e bordas finas.
 - Nenhuma cor fora da paleta. Todas as cores são variáveis CSS em **um** arquivo:
   `src/cliente/ui/tema.css`.
-- Selo "AO VIVO" em roxo claro; "Compartilhar" em roxo principal; "Parar" em vermelho
+- Selo "AO VIVO" em roxo claro, com ícone de som quando a transmissão tem áudio; "Compartilhar" em roxo principal; "Parar" em vermelho
   discreto (única exceção, definida como variável em `tema.css`).
 - Logo no topo do lobby e como favicon. Título da aba: "Pragas Telas".
 - Toda a interface em português do Brasil.

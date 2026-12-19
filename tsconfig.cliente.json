@@ -1,0 +1,16 @@
+{
+	// Front no navegador (Vite).
+	"compilerOptions": {
+		"target": "es2022",
+		"lib": ["es2022", "DOM", "DOM.Iterable"],
+		"module": "es2022",
+		"moduleResolution": "Bundler",
+		"noEmit": true,
+		"isolatedModules": true,
+		"forceConsistentCasingInFileNames": true,
+		"strict": true,
+		"skipLibCheck": true,
+		"types": ["vite/client"]
+	},
+	"include": ["src/cliente/**/*.ts", "src/compartilhado/**/*.ts"]
+}

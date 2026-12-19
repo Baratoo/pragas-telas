@@ -21,7 +21,7 @@ que é a fonte única da verdade e precisa espelhar este documento.
 | `hello` | `nick: string`, `codigo?: string` | Identifica a conexão. Nick com 1 a 24 caracteres, sem espaços nas pontas. `codigo` é obrigatório se o servidor tiver senha. Responde `bem_vindo` + `lobby`. |
 | `entrar` | `sala: string` | Entra na sala (`"sala-1"` a `"sala-4"`). Se já estiver em outra, sai dela antes. Máximo de 6 por sala. |
 | `sair` | `{}` | Sai da sala atual e volta ao lobby. Encerra os `assistir` envolvidos. |
-| `compartilhando` | `ativo: boolean` | Marca ou desmarca o próprio `ao_vivo`. Só funciona dentro de uma sala. |
+| `compartilhando` | `ativo: boolean`, `audio: boolean` | Marca ou desmarca o próprio `ao_vivo`. `audio` diz se a transmissão tem faixa de áudio de verdade. Com `ativo: false`, o servidor grava `audio: false`. Só funciona dentro de uma sala. |
 | `assistir` | `alvo: string` | Pede para assistir `alvo`, que precisa estar na mesma sala e `ao_vivo`. |
 | `parar_assistir` | `alvo: string` | Deixa de assistir `alvo`. |
 | `sinal` | `para: string`, `dados: unknown` | Repassa `dados` para `para`, se os dois estiverem na mesma sala. |
@@ -31,19 +31,14 @@ que é a fonte única da verdade e precisa espelhar este documento.
 | tipo | campos | quando |
 |---|---|---|
 | `bem_vindo` | `id: string` | Logo após um `hello` válido. |
-| `lobby` | `salas: [{ id, nome, membros: [{ id, nick, ao_vivo }] }]` | Após o `hello` e em toda mudança de presença. Sempre as 4 salas, na ordem. |
+| `lobby` | `salas: [{ id, nome, membros: [{ id, nick, ao_vivo, audio }] }]` | Após o `hello` e em toda mudança de presença. Sempre as 4 salas, na ordem. `audio` só é `true` quando `ao_vivo` também é; a UI mostra o ícone de som no selo AO VIVO. |
 | `sinal` | `de: string`, `dados: unknown` | Repasse de um `sinal` enviado por `de`. |
 | `erro` | `codigo: string` | Ver códigos abaixo. |
-
-### Proposta de extensão (AGUARDANDO APROVAÇÃO)
-Com só os tipos acima, quem compartilha não fica sabendo que alguém pediu para assistir
-sem que o servidor monte um `sinal`, o que violaria a regra de não mexer em `dados`.
-Proposta:
-
-| tipo | campos | quando |
-|---|---|---|
 | `pedido_assistir` | `de: string` | Enviado ao `alvo` quando `de` manda `assistir` válido. Quem compartilha cria a oferta WebRTC. |
 | `fim_assistir` | `de: string` | Enviado à outra ponta quando um lado manda `parar_assistir`, sai da sala ou desconecta. Fecha a conexão P2P. |
+
+`pedido_assistir` e `fim_assistir` foram aprovados em 2026-12-19. Eles existem para que
+o servidor nunca precise montar nem interpretar o conteúdo de `sinal`.
 
 ## Códigos de erro
 
@@ -58,12 +53,12 @@ Proposta:
 | `fora_da_sala` | Ação que exige estar numa sala. |
 | `alvo_invalido` | `alvo`/`para` não existe, não está na mesma sala ou não está ao vivo. |
 
-## Fluxo de assistir (WebRTC, com a extensão proposta)
+## Fluxo de assistir (WebRTC)
 1. B manda `assistir {alvo: A}`; o servidor manda `pedido_assistir {de: B}` para A.
-2. A cria `RTCPeerConnection`, adiciona a track da tela e manda `sinal {para: B, dados: {sdp: offer}}`.
+2. A cria `RTCPeerConnection`, adiciona a faixa de vídeo (e a de áudio, se houver) e manda `sinal {para: B, dados: {sdp: offer}}`.
 3. B responde com `sinal {para: A, dados: {sdp: answer}}`. Os candidatos ICE vão em `sinal` também.
 4. Para parar, B manda `parar_assistir {alvo: A}`; o servidor manda `fim_assistir {de: B}` para A.
-5. Se A parar de compartilhar (`compartilhando {ativo: false}`), o `lobby` mostra `ao_vivo: false`,
+5. Se A parar de compartilhar (`compartilhando {ativo: false, audio: false}`), o `lobby` mostra `ao_vivo: false`,
    B fecha a conexão e o servidor descarta os pedidos pendentes.
 
 O formato de `dados` é decidido só pelo cliente (`src/cliente/rtc`). Sugestão:

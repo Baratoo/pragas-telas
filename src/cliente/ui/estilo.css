@@ -1,0 +1,197 @@
+/* Componentes e layout. Só var(--...) do tema.css: nenhuma cor literal aqui. */
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+html,
+body {
+	margin: 0;
+	min-height: 100%;
+	background: var(--cor-fundo);
+	color: var(--cor-texto);
+	font-family: var(--fonte);
+	font-size: var(--fonte-tamanho);
+	line-height: 1.45;
+}
+
+#app {
+	min-height: 100vh;
+	display: flex;
+	flex-direction: column;
+}
+
+/* ---------- Cartão ---------- */
+.cartao {
+	background: var(--cor-superficie);
+	border: var(--borda-fina);
+	border-radius: var(--raio);
+	box-shadow: 0 12px 40px var(--cor-sombra);
+}
+
+/* ---------- Tela de entrada (nick) ---------- */
+.tela-entrada {
+	flex: 1;
+	display: grid;
+	place-items: center;
+	padding: 24px;
+	background: radial-gradient(ellipse at top, var(--cor-roxo-profundo), var(--cor-fundo) 60%);
+}
+
+.entrada {
+	width: min(380px, 100%);
+	padding: 32px 28px 28px;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 18px;
+	text-align: center;
+}
+
+.logo {
+	border-radius: 50%;
+	box-shadow: 0 0 0 1px var(--cor-borda), 0 0 36px var(--cor-brilho-roxo);
+}
+
+.logo-grande {
+	width: 128px;
+	height: 128px;
+}
+
+.titulo {
+	margin: 0;
+	font-size: 1.7rem;
+	letter-spacing: 0.02em;
+}
+
+.subtitulo {
+	margin: -12px 0 0;
+	color: var(--cor-texto-2);
+	font-size: 0.9rem;
+}
+
+.detalhe-dourado {
+	width: 40px;
+	height: 1px;
+	background: var(--cor-dourado);
+	opacity: 0.7;
+}
+
+.formulario {
+	width: 100%;
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	text-align: left;
+}
+
+.campo {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.campo span {
+	color: var(--cor-texto-2);
+	font-size: 0.85rem;
+}
+
+.campo input {
+	width: 100%;
+	padding: 10px 12px;
+	background: var(--cor-fundo);
+	color: var(--cor-texto);
+	border: var(--borda-fina);
+	border-radius: var(--raio-pequeno);
+	font: inherit;
+	outline: none;
+}
+
+.campo input:focus-visible {
+	border-color: var(--cor-foco);
+	box-shadow: 0 0 0 3px var(--cor-brilho-roxo);
+}
+
+/* ---------- Botões ---------- */
+.botao {
+	padding: 10px 16px;
+	border: 1px solid transparent;
+	border-radius: var(--raio-pequeno);
+	font: inherit;
+	font-weight: 600;
+	cursor: pointer;
+	color: var(--cor-texto);
+	background: var(--cor-superficie);
+	border-color: var(--cor-borda);
+	transition: background 0.15s, border-color 0.15s;
+}
+
+.botao:focus-visible {
+	outline: 2px solid var(--cor-foco);
+	outline-offset: 2px;
+}
+
+.botao:disabled {
+	opacity: 0.55;
+	cursor: default;
+}
+
+.botao-primario {
+	background: var(--cor-roxo);
+	border-color: var(--cor-roxo);
+}
+
+.botao-primario:hover:not(:disabled) {
+	background: var(--cor-roxo-claro);
+	border-color: var(--cor-roxo-claro);
+}
+
+.botao-parar {
+	background: var(--cor-parar);
+	border-color: var(--cor-parar);
+}
+
+.botao-parar:hover:not(:disabled) {
+	background: var(--cor-parar-hover);
+}
+
+/* ---------- Selo AO VIVO ---------- */
+.selo-ao-vivo {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 2px 8px;
+	border-radius: var(--raio-pilula);
+	background: var(--cor-roxo-claro);
+	color: var(--cor-fundo);
+	font-size: 0.72rem;
+	font-weight: 700;
+	letter-spacing: 0.05em;
+}
+
+/* ---------- Mensagens ---------- */
+.status {
+	min-height: 1.3em;
+	margin: 0;
+	color: var(--cor-texto-2);
+	font-size: 0.88rem;
+}
+
+.status-erro {
+	color: var(--cor-roxo-claro);
+}
+
+.conectado {
+	color: var(--cor-texto);
+}
+
+.conectado strong {
+	color: var(--cor-roxo-claro);
+}
+
+.discreto {
+	color: var(--cor-cinza-rato);
+	font-size: 0.8rem;
+}

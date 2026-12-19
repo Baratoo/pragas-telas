@@ -1,19 +1,27 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"name": "pragas-telas",
-	"main": "src/index.ts",
+	"main": "src/servidor/index.ts",
 	"compatibility_date": "2026-12-19",
+	// Arquivos do front gerados pelo Vite (npm run build). /ws e /api/* passam primeiro pelo Worker.
+	"assets": {
+		"directory": "./dist",
+		"binding": "ASSETS",
+		"not_found_handling": "single-page-application",
+		"run_worker_first": ["/api/*", "/ws"]
+	},
+	// Um ÚNICO Durable Object (backend SQLite, o único do plano gratuito).
 	"migrations": [
 		{
-			"new_sqlite_classes": ["MyDurableObject"],
+			"new_sqlite_classes": ["Lobby"],
 			"tag": "v1"
 		}
 	],
 	"durable_objects": {
 		"bindings": [
 			{
-				"class_name": "MyDurableObject",
-				"name": "MY_DURABLE_OBJECT"
+				"class_name": "Lobby",
+				"name": "LOBBY"
 			}
 		]
 	},

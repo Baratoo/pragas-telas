@@ -1,0 +1,38 @@
+/*
+ * Tema Pragas Club: ÚNICO arquivo com cores. Os outros CSS usam só var(--...).
+ * Paleta aproximada; ajuste os valores aqui com o conta-gotas.
+ */
+:root {
+	color-scheme: dark;
+
+	/* Paleta */
+	--cor-fundo: #0b090c;
+	--cor-superficie: #15111a;
+	--cor-borda: #2a2233;
+	--cor-roxo: #6b34a8;
+	--cor-roxo-claro: #9b5fd6;
+	--cor-roxo-profundo: #3d1f66;
+	--cor-texto: #f2eef6;
+	--cor-texto-2: #a9a2b3;
+	--cor-cinza-rato: #8e9096;
+	--cor-dourado: #c9a27a; /* detalhe fino, com muita moderação */
+
+	/* ÚNICA exceção à paleta (aprovada): botão "Parar" em vermelho discreto */
+	--cor-parar: #a8444e;
+	--cor-parar-hover: #bf5560;
+
+	/* Derivadas (sempre a partir da paleta) */
+	--cor-sombra: color-mix(in srgb, var(--cor-fundo) 70%, transparent);
+	--cor-brilho-roxo: color-mix(in srgb, var(--cor-roxo) 35%, transparent);
+	--cor-foco: var(--cor-roxo-claro);
+
+	/* Forma */
+	--raio: 14px;
+	--raio-pequeno: 8px;
+	--raio-pilula: 999px;
+	--borda-fina: 1px solid var(--cor-borda);
+
+	/* Tipografia */
+	--fonte: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+	--fonte-tamanho: 15px;
+}

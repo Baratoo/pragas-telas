@@ -61,10 +61,45 @@ Confira de novo antes de mudanças grandes, porque os planos mudam.
 - `track.contentHint = "detail"` (texto) ou `"motion"` (jogo).
 - Suportado no Chrome 70+ e no Safari 12.1+. O **Firefox ignora**: sem erro, só não tem efeito.
 
-## 7. Front sem framework (proposta)
+## 6b. Áudio da transmissão (mudança de decisão aprovada em 2026-12-19)
+- Regra antiga: "getDisplayMedia sempre com audio:false". **Regra nova: áudio apenas da
+  transmissão, nunca microfone.** `getUserMedia` continua proibido.
+- Opções usadas, conferidas no MDN, na doc do Chrome e no BCD:
+  - `audio: true` (ou um objeto de constraints): o padrão é `false`. Há faixa de áudio só se a
+    superfície escolhida tiver áudio e o usuário marcar "compartilhar áudio". Senão a promise
+    resolve **sem erro e sem faixa de áudio**, então é preciso checar `stream.getAudioTracks().length`.
+  - `systemAudio: "include" | "exclude"` (Chrome 105+, padrão "include"): é só uma dica.
+  - `windowAudio: "exclude" | "system"` (Chrome 141+, parcial; padrão "system"; o Chrome não aceita "window").
+  - `audio: { suppressLocalAudioPlayback: false }` (experimental): `true` silenciaria o som local
+    de quem compartilha, o que não queremos. Fica `false`.
+- Onde o Chrome captura áudio (nota do BCD): "On Windows and ChromeOS, the entire system audio can be
+  captured when sharing an entire screen. On Linux and macOS, only the audio of a tab can be captured."
+- Suporte (BCD, `audio_capture_support`): **Chrome 74+ e Edge (desktop)**. Firefox, Safari,
+  Chrome Android e Safari iOS: não.
+- Detecção de suporte: não existe teste de recurso confiável. O app usa duas coisas:
+  1. **antes:** se o navegador não é Chromium de desktop (`navigator.userAgentData?.brands`
+     e `mobile`, com fallback para o user agent), mostra o aviso "compartilhar com áudio só funciona no
+     Chrome/Edge do computador" e desmarca a checkbox;
+  2. **depois:** se pediu áudio e `getAudioTracks().length === 0`, avisa que a transmissão segue sem som.
+- Eco: `videoTrack.getSettings().displaySurface` retorna `"monitor"` (tela inteira), `"window"` ou
+  `"browser"` (aba). Se for `"monitor"` com faixa de áudio, aparece o aviso de eco: o áudio do sistema
+  inclui a call de voz e as telas que você está assistindo. A sugestão é compartilhar uma aba ou janela.
+- Banda: o áudio Opus usa pouca banda (dezenas de kbps) perto do vídeo. Não muda os limites gratuitos.
+
+## 7. Front sem framework (aprovado em 2026-12-19)
 - TypeScript puro com Vite, sem React: são 3 telas simples (nick, lobby, sala), menos
   dependências e um bundle menor.
 - Vite gera `dist/`, e o Worker serve esses arquivos com `assets.directory = "./dist"` e
   `run_worker_first: ["/api/*", "/ws"]`.
-- Dev: `vite build --watch` junto com `npx wrangler dev` (porta 8787). O plugin
-  `@cloudflare/vite-plugin` daria HMR, mas é uma dependência extra e só entra com aprovação.
+- Dev: `vite build --watch` junto com `npx wrangler dev` (porta 8787), os dois iniciados por
+  `npm run dev` (script `scripts/dev.mjs`). **Não** usar `@cloudflare/vite-plugin`.
+
+## 8. Paleta: única exceção
+- O botão "Parar" é vermelho discreto. É a **única** cor fora da paleta e fica definida como
+  variável em `src/cliente/ui/tema.css` (aprovado em 2026-12-19).
+
+## 9. Ambiente de desenvolvimento
+- A documentação do wrangler diz que ele roda em "macOS 13.5+, Windows 11, and Linux".
+  **O Windows 10 não é oficialmente suportado.** Funcionou até agora (instalação, `wrangler types`),
+  mas qualquer comportamento estranho do wrangler local deve considerar isso primeiro.
+- O wrangler 4.176 e o create-cloudflare 2.76 exigem Node >= 22.19. O Vite 8 exige Node 20.19+ ou 22.12+.

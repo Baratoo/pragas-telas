@@ -1,0 +1,89 @@
+// O ÚNICO Durable Object do app: presença do lobby e repasse de sinalização.
+// Usa a WebSocket Hibernation API; o estado de cada conexão vive no attachment do WebSocket,
+// então nada se perde quando o objeto hiberna. Sem timers/alarms (impediriam a hibernação).
+import { DurableObject } from 'cloudflare:workers';
+import { lerMensagemCliente, normalizarNick, type CodigoErro, type MensagemServidor } from '../compartilhado/protocolo';
+import { montarLobby, novaSessao, type Sessao } from './presenca';
+
+export class Lobby extends DurableObject<Env> {
+	async fetch(request: Request): Promise<Response> {
+		if (request.headers.get('Upgrade') !== 'websocket') {
+			return new Response('Esperado Upgrade: websocket', { status: 426 });
+		}
+		const [cliente, servidor] = Object.values(new WebSocketPair());
+		this.ctx.acceptWebSocket(servidor);
+		servidor.serializeAttachment(novaSessao(crypto.randomUUID()));
+		return new Response(null, { status: 101, webSocket: cliente });
+	}
+
+	async webSocketMessage(ws: WebSocket, bruto: string | ArrayBuffer): Promise<void> {
+		const sessao = this.sessao(ws);
+		if (!sessao) return;
+		const msg = lerMensagemCliente(bruto);
+		if (!msg) return this.erro(ws, 'mensagem_invalida');
+
+		if (msg.tipo !== 'hello' && sessao.nick === null) return this.erro(ws, 'nao_identificado');
+
+		switch (msg.tipo) {
+			case 'hello': {
+				const nick = normalizarNick(msg.nick);
+				if (!nick) return this.erro(ws, 'nick_invalido');
+				// Senha do servidor: etapa 9.
+				sessao.nick = nick;
+				ws.serializeAttachment(sessao);
+				this.enviar(ws, { tipo: 'bem_vindo', id: sessao.id });
+				this.difundirLobby();
+				return;
+			}
+			default:
+				// entrar/sair/compartilhando/assistir/sinal: próximas etapas.
+				return;
+		}
+	}
+
+	async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
+		try {
+			ws.close(code, reason);
+		} catch {
+			// Já fechado: tudo bem.
+		}
+		this.difundirLobby(ws);
+	}
+
+	async webSocketError(ws: WebSocket): Promise<void> {
+		this.difundirLobby(ws);
+	}
+
+	// ---------- auxiliares ----------
+
+	private sessao(ws: WebSocket): Sessao | null {
+		return (ws.deserializeAttachment() as Sessao | null) ?? null;
+	}
+
+	private enviar(ws: WebSocket, msg: MensagemServidor): void {
+		try {
+			ws.send(JSON.stringify(msg));
+		} catch {
+			// Conexão caindo; o webSocketClose vai limpar.
+		}
+	}
+
+	private erro(ws: WebSocket, codigo: CodigoErro): void {
+		this.enviar(ws, { tipo: 'erro', codigo });
+	}
+
+	/** Envia o lobby atual para todos os identificados, ignorando `excluir` (conexão que está fechando). */
+	private difundirLobby(excluir?: WebSocket): void {
+		const conexoes = this.ctx.getWebSockets().filter((w) => w !== excluir);
+		const sessoes = conexoes.map((w) => this.sessao(w)).filter((s): s is Sessao => s !== null);
+		const texto = JSON.stringify(montarLobby(sessoes));
+		for (const w of conexoes) {
+			if (this.sessao(w)?.nick == null) continue;
+			try {
+				w.send(texto);
+			} catch {
+				// ignora
+			}
+		}
+	}
+}

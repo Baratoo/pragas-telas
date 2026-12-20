@@ -3,7 +3,21 @@
 // então nada se perde quando o objeto hiberna. Sem timers/alarms (impediriam a hibernação).
 import { DurableObject } from 'cloudflare:workers';
 import { lerMensagemCliente, type CodigoErro, type MensagemServidor } from '../compartilhado/protocolo';
-import { definirCompartilhando, entrarNaSala, escolherNick, montarLobby, novaSessao, sairDaSala, type Sessao } from './presenca';
+import {
+	definirCompartilhando,
+	destinoDoSinal,
+	encerrarAssistir,
+	entrarNaSala,
+	escolherNick,
+	montarLobby,
+	novaSessao,
+	pararAssistir,
+	pedirAssistir,
+	sairDaSala,
+	type Sessao,
+} from './presenca';
+
+type Par = { ws: WebSocket; s: Sessao };
 
 export class Lobby extends DurableObject<Env> {
 	async fetch(request: Request): Promise<Response> {
@@ -32,7 +46,7 @@ export class Lobby extends DurableObject<Env> {
 					this.enviar(ws, montarLobby(this.sessoes()));
 					return;
 				}
-				// Senha do servidor: etapa 9.
+				// Senha do servidor: etapa 6.
 				const nick = escolherNick(msg.nick, sessao, this.sessoes());
 				if (!nick) return this.erro(ws, 'nick_invalido');
 				sessao.nick = nick;
@@ -43,16 +57,19 @@ export class Lobby extends DurableObject<Env> {
 			}
 			case 'entrar': {
 				const antes = sessao.sala;
-				const erro = entrarNaSala(sessao, msg.sala, this.sessoes());
+				const pares = this.pares();
+				const erro = entrarNaSala(sessao, msg.sala, pares.map((p) => p.s));
 				if (erro) return this.erro(ws, erro);
 				if (sessao.sala === antes) return; // já estava nessa sala
-				// Etapa 5: avisar com fim_assistir quem assistia/era assistido na sala anterior.
+				this.encerrarAssistir(ws, sessao, pares);
 				ws.serializeAttachment(sessao);
 				this.difundirLobby();
 				return;
 			}
 			case 'sair': {
+				const pares = this.pares();
 				if (!sairDaSala(sessao)) return; // já estava no lobby: nada a fazer
+				this.encerrarAssistir(ws, sessao, pares);
 				ws.serializeAttachment(sessao);
 				this.difundirLobby();
 				return;
@@ -61,14 +78,37 @@ export class Lobby extends DurableObject<Env> {
 				const r = definirCompartilhando(sessao, msg.ativo, msg.audio);
 				if (r === 'fora_da_sala') return this.erro(ws, 'fora_da_sala');
 				if (r === 'igual') return;
-				// Etapa 5: ao parar, encerrar os assistir pendentes (fim_assistir).
+				// Parou: descarta os pedidos de quem me assistia (eu continuo assistindo os outros).
+				if (!sessao.ao_vivo) this.encerrarAssistir(ws, sessao, this.pares(), false);
 				ws.serializeAttachment(sessao);
 				this.difundirLobby();
 				return;
 			}
-			default:
-				// assistir/parar_assistir/sinal: etapa 5.
+			case 'assistir': {
+				const pares = this.pares();
+				const alvo = pedirAssistir(sessao, msg.alvo, pares.map((p) => p.s));
+				if (typeof alvo === 'string') return this.erro(ws, alvo);
+				ws.serializeAttachment(sessao);
+				const wsAlvo = pares.find((p) => p.s.id === alvo.id)?.ws;
+				if (wsAlvo) this.enviar(wsAlvo, { tipo: 'pedido_assistir', de: sessao.id });
 				return;
+			}
+			case 'parar_assistir': {
+				if (!pararAssistir(sessao, msg.alvo)) return; // não assistia: nada a fazer
+				ws.serializeAttachment(sessao);
+				const wsAlvo = this.pares().find((p) => p.s.id === msg.alvo)?.ws;
+				if (wsAlvo) this.enviar(wsAlvo, { tipo: 'fim_assistir', de: sessao.id });
+				return;
+			}
+			case 'sinal': {
+				const pares = this.pares();
+				const destino = destinoDoSinal(sessao, msg.para, pares.map((p) => p.s));
+				if (typeof destino === 'string') return this.erro(ws, destino);
+				const wsDestino = pares.find((p) => p.s.id === destino.id)?.ws;
+				// Repasse cego: `dados` vai exatamente como veio, sem ser lido nem alterado.
+				if (wsDestino) this.enviar(wsDestino, { tipo: 'sinal', de: sessao.id, dados: msg.dados });
+				return;
+			}
 		}
 	}
 
@@ -78,7 +118,7 @@ export class Lobby extends DurableObject<Env> {
 		} catch {
 			// Já fechado: tudo bem.
 		}
-		this.difundirLobby(ws);
+		this.desconectou(ws);
 	}
 
 	async webSocketError(ws: WebSocket): Promise<void> {
@@ -87,22 +127,53 @@ export class Lobby extends DurableObject<Env> {
 		} catch {
 			// ignora
 		}
-		this.difundirLobby(ws);
+		this.desconectou(ws);
 	}
 
 	// ---------- auxiliares ----------
 
-	private sessao(ws: WebSocket): Sessao | null {
-		return (ws.deserializeAttachment() as Sessao | null) ?? null;
+	private desconectou(ws: WebSocket): void {
+		const sessao = this.sessao(ws);
+		if (sessao) this.encerrarAssistir(ws, sessao, this.pares(ws));
+		this.difundirLobby(ws);
 	}
 
-	/** Sessões de todas as conexões abertas, menos `excluir` (conexão que está fechando). */
+	/**
+	 * Avisa com `fim_assistir` quem `sessao` assistia e limpa as listas de quem a assistia.
+	 * Não grava o attachment da própria `sessao` (quem chama grava, ou ela está fechando).
+	 */
+	private encerrarAssistir(ws: WebSocket, sessao: Sessao, pares: Par[], incluirMinhaLista = true): void {
+		const outros = pares.filter((p) => p.ws !== ws);
+		const { parouDeAssistir, espectadores } = encerrarAssistir(
+			sessao,
+			outros.map((p) => p.s),
+			incluirMinhaLista,
+		);
+		for (const p of outros) {
+			if (parouDeAssistir.includes(p.s.id)) this.enviar(p.ws, { tipo: 'fim_assistir', de: sessao.id });
+			if (espectadores.includes(p.s)) p.ws.serializeAttachment(p.s);
+		}
+	}
+
+	private sessao(ws: WebSocket): Sessao | null {
+		const s = (ws.deserializeAttachment() as Sessao | null) ?? null;
+		if (s && !Array.isArray(s.assistindo)) s.assistindo = []; // attachment de versão anterior
+		return s;
+	}
+
+	/** Conexões abertas com a sessão de cada uma, menos `excluir` (conexão que está fechando). */
+	private pares(excluir?: WebSocket): Par[] {
+		const pares: Par[] = [];
+		for (const w of this.ctx.getWebSockets()) {
+			if (w === excluir) continue;
+			const s = this.sessao(w);
+			if (s) pares.push({ ws: w, s });
+		}
+		return pares;
+	}
+
 	private sessoes(excluir?: WebSocket): Sessao[] {
-		return this.ctx
-			.getWebSockets()
-			.filter((w) => w !== excluir)
-			.map((w) => this.sessao(w))
-			.filter((s): s is Sessao => s !== null);
+		return this.pares(excluir).map((p) => p.s);
 	}
 
 	private enviar(ws: WebSocket, msg: MensagemServidor): void {
@@ -119,12 +190,12 @@ export class Lobby extends DurableObject<Env> {
 
 	/** Envia o lobby atual para todos os identificados, ignorando `excluir` (conexão que está fechando). */
 	private difundirLobby(excluir?: WebSocket): void {
-		const conexoes = this.ctx.getWebSockets().filter((w) => w !== excluir);
-		const texto = JSON.stringify(montarLobby(this.sessoes(excluir)));
-		for (const w of conexoes) {
-			if (this.sessao(w)?.nick == null) continue;
+		const pares = this.pares(excluir);
+		const texto = JSON.stringify(montarLobby(pares.map((p) => p.s)));
+		for (const p of pares) {
+			if (p.s.nick === null) continue;
 			try {
-				w.send(texto);
+				p.ws.send(texto);
 			} catch {
 				// ignora
 			}

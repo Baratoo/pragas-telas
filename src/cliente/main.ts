@@ -3,9 +3,11 @@
 // O hash (#/sala/2) acompanha a sala atual e também serve de link direto.
 import './ui/tema.css';
 import './ui/estilo.css';
-import type { IdSala, MsgLobby } from '../compartilhado/protocolo';
+import type { IdSala, MsgLobby, SalaLobby } from '../compartilhado/protocolo';
 import { Captura, capacidade, type DispositivosMidia, type ResultadoCaptura } from './captura';
 import { Conexao } from './conexao';
+import { TransporteP2P, type ConexaoPar } from './rtc/p2p';
+import type { Transporte } from './rtc/transporte';
 import { nomeDaSala, rotaDaSala, salaDaRota } from './rotas';
 import { avisar } from './ui/aviso';
 import { criarTelaEntrada } from './ui/telaEntrada';
@@ -38,7 +40,7 @@ const entrada = criarTelaEntrada(async (nick, codigo) => {
 
 const lobby = criarTelaLobby((sala) => pedirSala(sala));
 
-// ---------- compartilhar tela (captura local; WebRTC na etapa 5) ----------
+// ---------- compartilhar tela (captura local) ----------
 
 // mediaDevices não existe fora de contexto seguro (HTTP sem localhost); o lib.dom não tipa isso.
 const dispositivos = navigator.mediaDevices as unknown as DispositivosMidia | undefined;
@@ -50,12 +52,53 @@ if (matchMedia('(hover: none) and (pointer: coarse)').matches) cap.tela = false;
 /** Sala em que a captura atual começou: trocar ou sair dela encerra a captura. */
 let salaDaCaptura: IdSala | null = null;
 
+// ---------- rede da transmissão (WebRTC atrás da interface Transporte) ----------
+
+/** Etapa 5: só STUN. Na etapa 8 os iceServers passam a vir de GET /api/ice (com TURN). */
+const ICE_SERVERS: RTCIceServer[] = [{ urls: 'stun:stun.cloudflare.com:3478' }];
+const transporte: Transporte = new TransporteP2P({
+	enviar: (m) => conexao.enviar(m),
+	criarConexao: (config) => new RTCPeerConnection(config) as unknown as ConexaoPar,
+	iceServers: ICE_SERVERS,
+});
+/** Sala cujas conexões estão abertas: mudou de sala → fecha tudo. */
+let salaDaRede: IdSala | null = null;
+
+/** Fecha todas as conexões (assistindo e sendo assistido) e limpa as telas. Não avisa o servidor. */
+function encerrarRede(): void {
+	for (const alvo of transporte.assistindo()) sala.estadoAssistir(alvo, null);
+	transporte.encerrarTudo();
+	salaDaRede = null;
+}
+
+/** Fecha o que não faz mais sentido: alvo saiu/parou de transmitir, espectador saiu da sala. */
+function sincronizarRede(salaAtual: SalaLobby): void {
+	for (const alvo of transporte.assistindo()) {
+		const m = salaAtual.membros.find((x) => x.id === alvo);
+		if (!m || !m.ao_vivo) {
+			transporte.pararDeAssistir(alvo, false); // o servidor já sabe
+			sala.estadoAssistir(alvo, null);
+		}
+	}
+	for (const id of transporte.espectadores()) {
+		if (!salaAtual.membros.some((x) => x.id === id)) transporte.encerrarEspectador(id);
+	}
+}
+
 const sala = criarTelaSala(
 	{
 		aoSair() {
 			pararCaptura(false); // o próprio `sair` já zera o AO VIVO no servidor
+			encerrarRede();
 			pendente = null;
 			conexao.enviar({ tipo: 'sair' });
+		},
+		aoAssistir(alvo) {
+			transporte.assistir(alvo);
+		},
+		aoPararAssistir(alvo) {
+			transporte.pararDeAssistir(alvo);
+			sala.estadoAssistir(alvo, null);
 		},
 		aoCompartilhar(incluirAudio) {
 			// Chamado direto do clique: getDisplayMedia roda sem nenhum await antes.
@@ -75,6 +118,9 @@ const sala = criarTelaSala(
 	cap,
 );
 
+transporte.aoEstado((alvo, estado) => sala.estadoAssistir(alvo, estado));
+transporte.aoMidia((alvo, stream) => sala.midiaAssistir(alvo, stream));
+
 function tratarCaptura(r: ResultadoCaptura, onde: IdSala | null): void {
 	switch (r.tipo) {
 		case 'ok': {
@@ -85,6 +131,7 @@ function tratarCaptura(r: ResultadoCaptura, onde: IdSala | null): void {
 				return;
 			}
 			salaDaCaptura = atual;
+			transporte.definirTransmissao(r.stream); // pronto para atender pedidos de assistir
 			sala.compartilhando(r.video, r.avisos.map((a) => TEXTO_CAPTURA[a]));
 			conexao.enviar({ tipo: 'compartilhando', ativo: true, audio: r.audio });
 			return;
@@ -108,6 +155,7 @@ function pararCaptura(avisarServidor: boolean): void {
 	// Pelo nosso estado, não por captura.ativa: no "ended" a Captura já se desligou sozinha.
 	const estava = salaDaCaptura !== null;
 	captura.parar(); // também invalida um seletor ainda aberto
+	transporte.definirTransmissao(null); // fecha as conexões com quem me assistia
 	salaDaCaptura = null;
 	sala.compartilhando(null);
 	if (estava && avisarServidor) conexao.enviar({ tipo: 'compartilhando', ativo: false, audio: false });
@@ -145,8 +193,15 @@ function renderizar(): void {
 	if (atual && atual === pendente) pendente = null;
 	// Trocou de sala ou voltou ao lobby: a captura não vai junto (o servidor já zerou o AO VIVO).
 	if (salaDaCaptura && atual !== salaDaCaptura) pararCaptura(false);
+	// As conexões também não: fecha tudo ao mudar de sala.
+	if (salaDaRede !== atual) {
+		encerrarRede();
+		salaDaRede = atual;
+	}
 	if (atual) {
-		sala.atualizar(ultimoLobby.salas.find((s) => s.id === atual)!, meuId);
+		const salaAtual = ultimoLobby.salas.find((s) => s.id === atual)!;
+		sincronizarRede(salaAtual);
+		sala.atualizar(salaAtual, meuId);
 		mostrar(sala.raiz);
 		ajustarHash(rotaDaSala(atual));
 	} else {
@@ -170,6 +225,11 @@ conexao.aoReceber((msg) => {
 		case 'lobby':
 			ultimoLobby = msg;
 			renderizar();
+			break;
+		case 'pedido_assistir':
+		case 'fim_assistir':
+		case 'sinal':
+			transporte.receber(msg);
 			break;
 		case 'erro': {
 			const texto = TEXTO_ERRO[msg.codigo] ?? TEXTO_ERRO.mensagem_invalida;
@@ -197,6 +257,7 @@ conexao.aoReceber((msg) => {
 conexao.aoFechar(() => {
 	// Conexão caiu: para a captura (o servidor já removeu a sessão, inclusive o AO VIVO).
 	pararCaptura(false);
+	encerrarRede();
 	if (!meuId) return;
 	// Reconexão automática: etapa 8. Por enquanto volta à entrada com aviso (o hash da sala é mantido).
 	meuId = null;
@@ -228,8 +289,13 @@ addEventListener('hashchange', () => {
 	}
 });
 
-// Fechar a aba encerra o WebSocket na hora, para sumir do lobby dos outros imediatamente.
-addEventListener('pagehide', () => conexao.fechar());
+// Fechar a aba encerra tudo na hora: conexões P2P, captura e WebSocket
+// (para sumir do lobby dos outros imediatamente).
+addEventListener('pagehide', () => {
+	encerrarRede();
+	captura.parar();
+	conexao.fechar();
+});
 
 atualizarDestino();
 mostrar(entrada.raiz);

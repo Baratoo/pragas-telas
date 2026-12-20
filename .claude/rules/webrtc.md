@@ -13,8 +13,10 @@ paths:
 - Aviso de eco quando `videoTrack.getSettings().displaySurface === "monitor"` e há faixa de áudio.
 - Tratar `NotAllowedError` (usuário cancelou: volta ao estado normal sem erro feio) e o evento `ended` da faixa de vídeo (parou pelo botão do navegador → `compartilhando {ativo:false, audio:false}`).
 - Uma `RTCPeerConnection` por par (quem compartilha ↔ espectador), criada só sob demanda. As faixas de vídeo e de áudio vão na mesma conexão.
-- Quem compartilha cria a oferta. `dados` de `sinal` segue `{ sdp?, candidato? }`.
-- `iceServers` sempre vêm de `GET /api/ice`. Nunca colocar credencial TURN no código.
+- Quem compartilha cria a oferta. `dados` de `sinal` segue `{ papel, sdp?, candidato? }` (`papel` = papel de quem envia: "emissor" ou "espectador").
+- Candidatos ICE que chegam antes da descrição remota vão para uma fila.
+- Até a etapa 8, `iceServers` é só `stun:stun.cloudflare.com:3478` (constante em `main.ts`). Depois, sempre de `GET /api/ice`. Nunca colocar credencial TURN no código.
+- Fechar uma conexão nunca para a captura local; ela é parada por quem a controla (`Captura`).
 - Qualidade: `videoTrack.contentHint = "detail"` (texto) ou `"motion"` (jogo).
 - Fechar a conexão e liberar recursos em `fim_assistir`, na saída da sala ou com `ao_vivo:false`.
 - Testável: lógica de estado em funções puras, com testes em `tests/`.

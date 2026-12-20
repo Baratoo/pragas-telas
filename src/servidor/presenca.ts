@@ -19,10 +19,63 @@ export type Sessao = {
 	ao_vivo: boolean;
 	/** a transmissão tem áudio (só faz sentido com ao_vivo) */
 	audio: boolean;
+	/** ids de quem esta sessão está assistindo (máx. 5: os outros da sala) */
+	assistindo: string[];
 };
 
 export function novaSessao(id: string): Sessao {
-	return { id, nick: null, sala: null, ao_vivo: false, audio: false };
+	return { id, nick: null, sala: null, ao_vivo: false, audio: false, assistindo: [] };
+}
+
+/** Outra sessão identificada na MESMA sala que `eu` (e diferente de mim), ou null. */
+function naMesmaSala(eu: Sessao, outroId: string, todas: readonly Sessao[]): Sessao | null {
+	if (eu.sala === null || outroId === eu.id) return null;
+	const outro = todas.find((s) => s.id === outroId);
+	return outro && outro.nick !== null && outro.sala === eu.sala ? outro : null;
+}
+
+/**
+ * `assistir {alvo}`: só dentro de uma sala, alvo na MESMA sala e AO VIVO.
+ * Em caso de sucesso registra o alvo em `eu.assistindo` e devolve a sessão do alvo
+ * (o servidor manda `pedido_assistir` para ela). Pedir de novo é permitido (tentar de novo).
+ */
+export function pedirAssistir(eu: Sessao, alvoId: string, todas: readonly Sessao[]): CodigoErro | Sessao {
+	if (eu.sala === null) return 'fora_da_sala';
+	const alvo = naMesmaSala(eu, alvoId, todas);
+	if (!alvo || !alvo.ao_vivo) return 'alvo_invalido';
+	if (!eu.assistindo.includes(alvoId)) eu.assistindo.push(alvoId);
+	return alvo;
+}
+
+/** `parar_assistir {alvo}`: tira da lista. Devolve true se estava assistindo (avisar o alvo). */
+export function pararAssistir(eu: Sessao, alvoId: string): boolean {
+	const i = eu.assistindo.indexOf(alvoId);
+	if (i < 0) return false;
+	eu.assistindo.splice(i, 1);
+	return true;
+}
+
+/** `sinal {para}`: só entre pessoas da MESMA sala. O conteúdo (`dados`) nunca é lido. */
+export function destinoDoSinal(eu: Sessao, paraId: string, todas: readonly Sessao[]): CodigoErro | Sessao {
+	if (eu.sala === null) return 'fora_da_sala';
+	return naMesmaSala(eu, paraId, todas) ?? 'alvo_invalido';
+}
+
+/**
+ * Limpeza quando `eu` sai da sala, troca de sala, para de compartilhar ou desconecta.
+ * - `parouDeAssistir`: ids que `eu` assistia → recebem `fim_assistir {de: eu}`; a lista de `eu` é zerada.
+ * - `espectadores`: sessões que assistiam `eu` e foram alteradas (gravar o attachment delas).
+ *   Elas fecham a conexão sozinhas ao ver no `lobby` que `eu` não está mais ao vivo/na sala.
+ * `incluirMinhaLista = false` quando só parei de compartilhar (continuo assistindo os outros).
+ */
+export function encerrarAssistir(
+	eu: Sessao,
+	todas: readonly Sessao[],
+	incluirMinhaLista = true,
+): { parouDeAssistir: string[]; espectadores: Sessao[] } {
+	const parouDeAssistir = incluirMinhaLista ? eu.assistindo.splice(0) : [];
+	const espectadores = todas.filter((s) => s.id !== eu.id && pararAssistir(s, eu.id));
+	return { parouDeAssistir, espectadores };
 }
 
 /**

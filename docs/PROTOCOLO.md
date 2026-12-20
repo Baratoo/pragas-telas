@@ -20,7 +20,7 @@ que é a fonte única da verdade e precisa espelhar este documento.
 |---|---|---|
 | `hello` | `nick: string`, `codigo?: string` | Identifica a conexão. O nick é normalizado (NFC, sem espaços nas pontas) e precisa ter de 1 a 20 caracteres, sem caracteres de controle. Se já houver alguém com o mesmo nick (sem diferenciar maiúsculas), o servidor acrescenta um sufixo: "Léo", "Léo (2)", "Léo (3)", cortando o nick para o total caber em 20. O cliente descobre o próprio nick final procurando seu `id` no `lobby`. Um `hello` repetido só reenvia `bem_vindo` + `lobby`. `codigo` é obrigatório se o servidor tiver senha. Responde `bem_vindo` + `lobby`. |
 | `entrar` | `sala: string` | Entra na sala (`"sala-1"` a `"sala-4"`). Se já estiver em outra, sai dela antes (e deixa de estar ao vivo). O **servidor** valida o máximo de 6 por sala: a 7ª pessoa recebe `erro {codigo: "sala_cheia"}` e continua onde estava. Entrar na sala em que já está não muda nada. |
-| `sair` | `{}` | Sai da sala atual e volta para `no_lobby`. Sem efeito se já estiver no lobby. Encerra os `assistir` envolvidos (etapa 5). |
+| `sair` | `{}` | Sai da sala atual e volta para `no_lobby`. Sem efeito se já estiver no lobby. Encerra os `assistir` envolvidos (ver "Fluxo de assistir"). |
 | `compartilhando` | `ativo: boolean`, `audio: boolean` | Marca ou desmarca o próprio `ao_vivo`. `audio` diz se a transmissão tem faixa de áudio de verdade. Com `ativo: false`, o servidor grava `audio: false`. Só funciona dentro de uma sala. |
 | `assistir` | `alvo: string` | Pede para assistir `alvo`, que precisa estar na mesma sala e `ao_vivo`. |
 | `parar_assistir` | `alvo: string` | Deixa de assistir `alvo`. |
@@ -35,7 +35,7 @@ que é a fonte única da verdade e precisa espelhar este documento.
 | `sinal` | `de: string`, `dados: unknown` | Repasse de um `sinal` enviado por `de`. |
 | `erro` | `codigo: string` | Ver códigos abaixo. |
 | `pedido_assistir` | `de: string` | Enviado ao `alvo` quando `de` manda `assistir` válido. Quem compartilha cria a oferta WebRTC. |
-| `fim_assistir` | `de: string` | Enviado à outra ponta quando um lado manda `parar_assistir`, sai da sala ou desconecta. Fecha a conexão P2P. |
+| `fim_assistir` | `de: string` | Enviado a quem `de` assistia quando `de` manda `parar_assistir`, sai ou troca de sala, ou desconecta. Quem recebe fecha a conexão de saída para `de`. |
 
 `pedido_assistir` e `fim_assistir` foram aprovados em 2026-12-19. Eles existem para que
 o servidor nunca precise montar nem interpretar o conteúdo de `sinal`.
@@ -63,13 +63,30 @@ O nick é texto digitado por outras pessoas. A UI **sempre** exibe nicks com `te
 | `fora_da_sala` | Ação que exige estar numa sala. |
 | `alvo_invalido` | `alvo`/`para` não existe, não está na mesma sala ou não está ao vivo. |
 
-## Fluxo de assistir (WebRTC)
-1. B manda `assistir {alvo: A}`; o servidor manda `pedido_assistir {de: B}` para A.
-2. A cria `RTCPeerConnection`, adiciona a faixa de vídeo (e a de áudio, se houver) e manda `sinal {para: B, dados: {sdp: offer}}`.
-3. B responde com `sinal {para: A, dados: {sdp: answer}}`. Os candidatos ICE vão em `sinal` também.
+## Fluxo de assistir (WebRTC, etapa 5)
+1. B manda `assistir {alvo: A}`. O servidor confere: B numa sala, A na **mesma** sala e `ao_vivo`
+   (senão `erro {codigo: "alvo_invalido"}` ou `"fora_da_sala"`). Registra que B assiste A e manda
+   `pedido_assistir {de: B}` para A. Pedir de novo é permitido ("Tentar de novo").
+2. A cria `RTCPeerConnection`, adiciona a faixa de vídeo (e a de áudio, se houver) e manda
+   `sinal {para: B, dados: {papel: "emissor", sdp: offer}}`.
+3. B responde com `sinal {para: A, dados: {papel: "espectador", sdp: answer}}`. Os candidatos ICE
+   vão em `sinal` também (trickle). Candidatos que chegam antes da descrição remota ficam numa fila.
 4. Para parar, B manda `parar_assistir {alvo: A}`; o servidor manda `fim_assistir {de: B}` para A.
-5. Se A parar de compartilhar (`compartilhando {ativo: false, audio: false}`), o `lobby` mostra `ao_vivo: false`,
-   B fecha a conexão e o servidor descarta os pedidos pendentes.
+5. Se A parar de compartilhar (`compartilhando {ativo: false, audio: false}`), o `lobby` mostra
+   `ao_vivo: false`, B fecha a conexão e o servidor descarta os pedidos pendentes.
+6. Se B sair da sala, trocar de sala ou desconectar, o servidor manda `fim_assistir {de: B}` a
+   cada pessoa que B assistia. Quem assistia B percebe pelo `lobby` (B sumiu da sala ou não está
+   mais ao vivo) e fecha sozinho.
 
-O formato de `dados` é decidido só pelo cliente (`src/cliente/rtc`). Sugestão:
-`{ sdp?: RTCSessionDescriptionInit, candidato?: RTCIceCandidateInit }`.
+`fim_assistir {de: X}` sempre significa "X parou de assistir **você**": quem recebe fecha a
+conexão de **saída** para X. Assim não há ambiguidade quando duas pessoas se assistem.
+
+`sinal` só vale entre pessoas da **mesma** sala (senão `alvo_invalido`). O servidor repassa
+`dados` sem ler nem alterar (há teste).
+
+### Formato de `dados` (decidido só pelo cliente, `src/cliente/rtc/p2p.ts`)
+`{ papel: "emissor" | "espectador", sdp?: RTCSessionDescriptionInit, candidato?: RTCIceCandidateInit }`
+
+`papel` é o papel de **quem envia**. Ele separa as duas conexões quando A assiste B e B
+assiste A ao mesmo tempo (uma conexão por sentido). O candidato `null` (fim da coleta) não é
+enviado, como recomenda a MDN.

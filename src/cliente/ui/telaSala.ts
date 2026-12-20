@@ -2,6 +2,7 @@
 // Nicks SEMPRE como texto (via el/append), nunca innerHTML.
 import { LIMITE_POR_SALA, type Membro, type SalaLobby } from '../../compartilhado/protocolo';
 import type { Capacidade } from '../captura';
+import type { EstadoAssistir } from '../rtc/transporte';
 import { el, iconeSom } from './dom';
 import { itemMembro } from './telaLobby';
 
@@ -10,6 +11,9 @@ export type AcoesSala = {
 	/** Chamado DIRETO do clique (getDisplayMedia exige ativação do usuário). */
 	aoCompartilhar(incluirAudio: boolean): void;
 	aoParar(): void;
+	/** Clique em "Assistir" (ou "Tentar de novo"). */
+	aoAssistir(alvo: string): void;
+	aoPararAssistir(alvo: string): void;
 };
 
 export type TelaSala = {
@@ -21,6 +25,10 @@ export type TelaSala = {
 	status(texto: string): void;
 	/** Seletor de tela aberto: evita clique duplo. */
 	ocupado(sim: boolean): void;
+	/** Estado de uma tela que assisto; `null` remove (parei de assistir). */
+	estadoAssistir(alvo: string, estado: EstadoAssistir | null): void;
+	/** Mídia recebida de `alvo`: vai para o <video> dele. */
+	midiaAssistir(alvo: string, stream: MediaStream): void;
 };
 
 /**
@@ -35,18 +43,30 @@ export function miniaturaLocal(faixaVideo: MediaStreamTrack): HTMLVideoElement {
 	return video;
 }
 
-/** Área da tela de um membro. Para mim, com `miniatura`, mostra o vídeo local. */
-export function areaTela(m: Membro, meuId: string, miniatura: HTMLVideoElement | null = null): HTMLElement {
+/**
+ * Área da tela de um membro.
+ * - Para mim, com `miniatura`, mostra o vídeo local (mudo).
+ * - Para os outros, `extra.conteudo` substitui o placeholder (vídeo que estou assistindo,
+ *   ou o botão "Assistir") e `extra.acao` vai na legenda ("Parar de assistir").
+ */
+export function areaTela(
+	m: Membro,
+	meuId: string,
+	miniatura: HTMLVideoElement | null = null,
+	extra: { conteudo?: Node; acao?: Node } = {},
+): HTMLElement {
 	const eu = m.id === meuId;
 	const conteudo =
 		eu && miniatura
 			? miniatura
-			: el(
-					'div',
-					{ class: 'area-tela-vazia' },
-					el('img', { class: 'area-tela-rato', src: '/favicon-192.png', alt: '', width: '48', height: '48' }),
-					el('span', {}, eu ? 'Sua tela aparece aqui quando você compartilhar' : m.ao_vivo ? 'Ao vivo · assistir chega na próxima etapa' : 'Sem transmissão'),
-				);
+			: !eu && extra.conteudo
+				? extra.conteudo
+				: el(
+						'div',
+						{ class: 'area-tela-vazia' },
+						el('img', { class: 'area-tela-rato', src: '/favicon-192.png', alt: '', width: '48', height: '48' }),
+						el('span', {}, eu ? 'Sua tela aparece aqui quando você compartilhar' : 'Sem transmissão'),
+					);
 	return el(
 		'figure',
 		{ class: `area-tela${m.ao_vivo ? ' area-tela-ao-vivo' : ''}`, 'data-membro': m.id },
@@ -57,7 +77,43 @@ export function areaTela(m: Membro, meuId: string, miniatura: HTMLVideoElement |
 			el('span', { class: 'membro-nick' }, m.nick),
 			eu && el('span', { class: 'voce' }, '(você)'),
 			m.ao_vivo && el('span', { class: 'selo-ao-vivo' }, 'AO VIVO', m.audio && iconeSom()),
+			!eu && extra.acao,
 		),
+	);
+}
+
+const TEXTO_ESTADO: Record<EstadoAssistir, string> = {
+	conectando: 'Conectando…',
+	ao_vivo: 'Ao vivo',
+	falhou: 'Falhou',
+};
+
+/** Uma tela que estou assistindo: o <video> sobrevive aos redesenhos da grade. */
+type Visao = {
+	palco: HTMLElement;
+	video: HTMLVideoElement;
+	rotulo: HTMLElement;
+	botaoSom: HTMLButtonElement;
+	botaoTentar: HTMLButtonElement;
+	botaoParar: HTMLButtonElement;
+};
+
+/**
+ * Toca o vídeo recebido COM som. Se o navegador bloquear o autoplay com som
+ * (NotAllowedError), toca mudo e mostra "Clique para ativar o som".
+ */
+export function tocarComSom(video: HTMLVideoElement, botaoSom: Pick<HTMLElement, 'hidden'>): Promise<void> {
+	video.muted = false;
+	return video.play().then(
+		() => {
+			botaoSom.hidden = true;
+		},
+		(erro: unknown) => {
+			if ((erro as { name?: string })?.name !== 'NotAllowedError') return;
+			video.muted = true;
+			botaoSom.hidden = false;
+			return video.play().catch(() => {});
+		},
 	);
 }
 
@@ -133,15 +189,56 @@ export function criarTelaSala(acoes: AcoesSala, cap: Capacidade): TelaSala {
 
 	let miniatura: HTMLVideoElement | null = null;
 	let ultimo: { sala: SalaLobby; meuId: string } | null = null;
+	const visoes = new Map<string, Visao>();
+
+	function criarVisao(alvo: string): Visao {
+		const video = el('video', { class: 'area-tela-video', autoplay: '', playsinline: '' });
+		video.playsInline = true; // no iPhone, toca dentro da página (sem abrir em tela cheia)
+		const rotulo = el('span', { class: 'estado-assistir', role: 'status' });
+		const botaoSom = el('button', { type: 'button', class: 'botao botao-primario botao-som' }, 'Clique para ativar o som');
+		botaoSom.hidden = true;
+		botaoSom.addEventListener('click', () => {
+			video.muted = false;
+			video.play().then(
+				() => (botaoSom.hidden = true),
+				() => {},
+			);
+		});
+		const botaoTentar = el('button', { type: 'button', class: 'botao' }, 'Tentar de novo');
+		botaoTentar.addEventListener('click', () => acoes.aoAssistir(alvo));
+		const botaoParar = el('button', { type: 'button', class: 'botao botao-pequeno' }, 'Parar de assistir');
+		botaoParar.addEventListener('click', () => acoes.aoPararAssistir(alvo));
+		const palco = el('div', { class: 'palco' }, video, rotulo, el('div', { class: 'palco-acoes' }, botaoSom, botaoTentar));
+		return { palco, video, rotulo, botaoSom, botaoTentar, botaoParar };
+	}
+
+	function botaoAssistir(alvo: string): HTMLElement {
+		const b = el('button', { type: 'button', class: 'botao botao-primario' }, 'Assistir');
+		b.addEventListener('click', () => acoes.aoAssistir(alvo));
+		return el(
+			'div',
+			{ class: 'area-tela-vazia' },
+			el('img', { class: 'area-tela-rato', src: '/favicon-192.png', alt: '', width: '48', height: '48' }),
+			b,
+		);
+	}
 
 	function desenharGrade(): void {
 		if (!ultimo) return;
 		const { sala, meuId } = ultimo;
 		// Eu primeiro, depois os outros na ordem do servidor.
 		const ordenados = [...sala.membros].sort((a, b) => Number(b.id === meuId) - Number(a.id === meuId));
-		grade.replaceChildren(...ordenados.map((m) => areaTela(m, meuId, miniatura)));
-		// Mover o <video> no DOM pode pausá-lo: garante que continua rodando.
+		grade.replaceChildren(
+			...ordenados.map((m) => {
+				const v = visoes.get(m.id);
+				if (v) return areaTela(m, meuId, miniatura, { conteudo: v.palco, acao: v.botaoParar });
+				if (m.ao_vivo && m.id !== meuId) return areaTela(m, meuId, miniatura, { conteudo: botaoAssistir(m.id) });
+				return areaTela(m, meuId, miniatura);
+			}),
+		);
+		// Mover um <video> no DOM pode pausá-lo: garante que continuam rodando.
 		if (miniatura?.paused) miniatura.play().catch(() => {});
+		for (const v of visoes.values()) if (v.video.srcObject && v.video.paused) v.video.play().catch(() => {});
 	}
 
 	return {
@@ -174,6 +271,33 @@ export function criarTelaSala(acoes: AcoesSala, cap: Capacidade): TelaSala {
 		ocupado(sim) {
 			botaoCompartilhar.disabled = sim;
 			botaoCompartilhar.textContent = sim ? 'Escolha a tela…' : 'Compartilhar tela';
+		},
+		estadoAssistir(alvo, estado) {
+			let v = visoes.get(alvo);
+			if (estado === null) {
+				if (v) v.video.srcObject = null;
+				visoes.delete(alvo);
+				desenharGrade();
+				return;
+			}
+			if (!v) {
+				v = criarVisao(alvo);
+				visoes.set(alvo, v);
+			}
+			v.rotulo.textContent = TEXTO_ESTADO[estado];
+			v.rotulo.className = `estado-assistir estado-${estado}`;
+			v.botaoTentar.hidden = estado !== 'falhou';
+			if (estado !== 'ao_vivo') {
+				v.botaoSom.hidden = true;
+				if (estado === 'falhou') v.video.srcObject = null;
+			}
+			desenharGrade();
+		},
+		midiaAssistir(alvo, stream) {
+			const v = visoes.get(alvo);
+			if (!v || v.video.srcObject === stream) return;
+			v.video.srcObject = stream;
+			void tocarComSom(v.video, v.botaoSom);
 		},
 	};
 }

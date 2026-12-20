@@ -107,6 +107,20 @@ SQLite, permitido no plano gratuito) e o observability ligado.
   - Resolvido na etapa 7 (vale a partir do próximo deploy): o app troca para HTTPS sozinho, e o
     `wrangler.jsonc` fixa `workers_dev: true` e `preview_urls: false`.
 
+### Deploy da etapa 7 (com a correção de nitidez), 2026-12-19
+- **Versão** `12318e76-4e29-4a69-90fa-f37fea1e2bfc`, commit `6a6b38f`. Sem avisos de `workers_dev`/`preview_urls`.
+- **Como foi publicado:** com `npx wrangler deploy` direto, porque um `vite build --watch` do dev
+  já estava rodando e o `npm run deploy` recusou um segundo build. O `dist/` tinha sido gerado
+  depois da última mudança no código.
+- **Verificado:**
+  - HTTPS e certificado válidos;
+  - WebSocket 101;
+  - Origin errada recebe 403;
+  - código ausente e código errado recebem `senha_incorreta`;
+  - o JS servido tem os presets novos;
+  - `http://…/#/sala/2` abre em `https://…/#/sala/2`, num contexto seguro e com `getDisplayMedia` disponível.
+- **Para voltar à etapa 6:** `npx wrangler rollback`.
+
 ## 4. Como desfazer
 Escolha conforme o caso:
 

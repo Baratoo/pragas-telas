@@ -430,6 +430,103 @@ body {
 	border-top: var(--borda-fina);
 }
 
+.area-tela-video {
+	display: block;
+	width: 100%;
+	aspect-ratio: 16 / 9;
+	object-fit: contain;
+	background: var(--cor-fundo);
+}
+
+/* ---------- Compartilhar tela ---------- */
+[hidden] {
+	display: none !important;
+}
+
+.compartilhar {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.compartilhar-linha {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 14px;
+}
+
+.caixa {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	color: var(--cor-texto);
+	cursor: pointer;
+	user-select: none;
+}
+
+.caixa input {
+	width: 18px;
+	height: 18px;
+	margin: 0;
+	accent-color: var(--cor-roxo);
+	cursor: pointer;
+}
+
+.caixa input:disabled,
+.caixa:has(input:disabled) {
+	cursor: default;
+	opacity: 0.6;
+}
+
+.status-captura:empty {
+	display: none;
+}
+
+/* Faixa fixa enquanto compartilha */
+.faixa-compartilhando {
+	position: sticky;
+	top: 0;
+	z-index: 5;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	padding: 12px 16px;
+	border: 1px solid var(--cor-roxo-claro);
+	border-radius: var(--raio);
+	background: var(--cor-roxo-profundo);
+	box-shadow: 0 10px 30px var(--cor-sombra);
+}
+
+.faixa-texto {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px 10px;
+	min-width: 0;
+}
+
+.faixa-avisos {
+	flex-basis: 100%;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	color: var(--cor-texto);
+	font-size: 0.88rem;
+}
+
+.faixa-avisos li::before {
+	content: '⚠ ';
+	color: var(--cor-dourado);
+}
+
+.botao-grande {
+	padding: 12px 28px;
+	font-size: 1.05rem;
+	flex: none;
+}
+
 /* ---------- Aviso flutuante ---------- */
 .aviso {
 	position: fixed;
@@ -466,5 +563,10 @@ body {
 
 	.topo-voce {
 		display: none;
+	}
+
+	.faixa-compartilhando {
+		flex-direction: column;
+		align-items: stretch;
 	}
 }

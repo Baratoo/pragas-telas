@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { entrarNaSala, escolherNick, montarLobby, novaSessao, ocupacao, sairDaSala, type Sessao } from '../src/servidor/presenca';
+import { definirCompartilhando, entrarNaSala, escolherNick, montarLobby, novaSessao, ocupacao, sairDaSala, type Sessao } from '../src/servidor/presenca';
 
 const s = (id: string, nick: string | null, sala: Sessao['sala'] = null, ao_vivo = false, audio = false): Sessao => ({ id, nick, sala, ao_vivo, audio });
 
@@ -98,5 +98,39 @@ describe('escolherNick', () => {
 		expect(escolherNick('Bia', eu, todas)).toBe('Bia');
 		expect(escolherNick('', eu, todas)).toBeNull();
 		expect(escolherNick('x'.repeat(21), eu, todas)).toBeNull();
+	});
+});
+
+describe('compartilhando (AO VIVO com ou sem áudio)', () => {
+	it('fora da sala: fora_da_sala e nada muda', () => {
+		const eu = s('a', 'Ana');
+		expect(definirCompartilhando(eu, true, true)).toBe('fora_da_sala');
+		expect(eu.ao_vivo).toBe(false);
+	});
+
+	it('na sala: liga AO VIVO com áudio e o lobby mostra o ícone', () => {
+		const eu = s('a', 'Ana', 'sala-1');
+		expect(definirCompartilhando(eu, true, true)).toBe('mudou');
+		expect(montarLobby([eu]).salas[0].membros[0]).toEqual({ id: 'a', nick: 'Ana', ao_vivo: true, audio: true });
+	});
+
+	it('repetir o mesmo estado não gera difusão', () => {
+		const eu = s('a', 'Ana', 'sala-1', true, false);
+		expect(definirCompartilhando(eu, true, false)).toBe('igual');
+	});
+
+	it('parar zera o áudio mesmo se vier audio: true', () => {
+		const eu = s('a', 'Ana', 'sala-1', true, true);
+		expect(definirCompartilhando(eu, false, true)).toBe('mudou');
+		expect([eu.ao_vivo, eu.audio]).toEqual([false, false]);
+	});
+
+	it('sair ou trocar de sala também tira do AO VIVO', () => {
+		const eu = s('a', 'Ana', 'sala-1', true, true);
+		entrarNaSala(eu, 'sala-2', [eu]);
+		expect([eu.ao_vivo, eu.audio]).toEqual([false, false]);
+		definirCompartilhando(eu, true, true);
+		sairDaSala(eu);
+		expect([eu.ao_vivo, eu.audio]).toEqual([false, false]);
 	});
 });

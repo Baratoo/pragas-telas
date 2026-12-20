@@ -3,7 +3,7 @@
 // então nada se perde quando o objeto hiberna. Sem timers/alarms (impediriam a hibernação).
 import { DurableObject } from 'cloudflare:workers';
 import { lerMensagemCliente, type CodigoErro, type MensagemServidor } from '../compartilhado/protocolo';
-import { entrarNaSala, escolherNick, montarLobby, novaSessao, sairDaSala, type Sessao } from './presenca';
+import { definirCompartilhando, entrarNaSala, escolherNick, montarLobby, novaSessao, sairDaSala, type Sessao } from './presenca';
 
 export class Lobby extends DurableObject<Env> {
 	async fetch(request: Request): Promise<Response> {
@@ -57,8 +57,17 @@ export class Lobby extends DurableObject<Env> {
 				this.difundirLobby();
 				return;
 			}
+			case 'compartilhando': {
+				const r = definirCompartilhando(sessao, msg.ativo, msg.audio);
+				if (r === 'fora_da_sala') return this.erro(ws, 'fora_da_sala');
+				if (r === 'igual') return;
+				// Etapa 5: ao parar, encerrar os assistir pendentes (fim_assistir).
+				ws.serializeAttachment(sessao);
+				this.difundirLobby();
+				return;
+			}
 			default:
-				// compartilhando/assistir/parar_assistir/sinal: próximas etapas.
+				// assistir/parar_assistir/sinal: etapa 5.
 				return;
 		}
 	}

@@ -34,7 +34,8 @@ transmissão** (jogo, vídeo, aba). Sem microfone, sem chat, sem contas.
   `favicon-32.png`, `favicon-192.png`, `logo-256.png`) geradas por `scripts/gerar-favicons.ps1`
 - `scripts/`: `dev.mjs`, `testar-hello.mjs`, `testar-presenca.mjs`, `testar-salas.mjs` (testes de ponta a ponta com o dev rodando)
 - Commits no PowerShell 5.1: use `git commit -F arquivo` (aspas duplas em `-m` quebram os argumentos)
-- `tests/`: vitest · `docs/`: PRD, protocolo, plano, decisões
+- `src/cliente/captura.ts`: captura local com `getDisplayMedia` (capacidade pelo recurso, nunca pelo nome do navegador; testável com mocks)
+- `tests/`: vitest · `docs/`: PRD, protocolo, plano, decisões, TESTES.md (roteiro manual por etapa)
 - Nicks na UI: sempre texto (`el()`/`textContent`), nunca `innerHTML` (há teste)
 
 ## Arquitetura (decidida; não mudar sem propor e esperar aprovação)

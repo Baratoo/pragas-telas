@@ -54,7 +54,8 @@ Confira de novo antes de mudanças grandes, porque os planos mudam.
 - MDN/BCD: `getDisplayMedia` **não** existe no Chrome Android, Firefox Android, Samsung Internet
   nem no WebView. No Safari iOS existe a partir da **versão 27**.
 - Decisão atual: o botão "Compartilhar" só aparece quando `navigator.mediaDevices?.getDisplayMedia`
-  existe **e** o dispositivo não é móvel. Assistir funciona em qualquer navegador com WebRTC.
+  existe **e** o dispositivo não é só de toque (`matchMedia('(hover: none) and (pointer: coarse)')`,
+  sem olhar o nome do navegador). Assistir funciona em qualquer navegador com WebRTC.
 - `getDisplayMedia` exige HTTPS (ou localhost) e gesto do usuário (clique).
 
 ## 6. Qualidade "texto" e "jogo"
@@ -76,11 +77,22 @@ Confira de novo antes de mudanças grandes, porque os planos mudam.
   captured when sharing an entire screen. On Linux and macOS, only the audio of a tab can be captured."
 - Suporte (BCD, `audio_capture_support`): **Chrome 74+ e Edge (desktop)**. Firefox, Safari,
   Chrome Android e Safari iOS: não.
-- Detecção de suporte: não existe teste de recurso confiável. O app usa duas coisas:
-  1. **antes:** se o navegador não é Chromium de desktop (`navigator.userAgentData?.brands`
-     e `mobile`, com fallback para o user agent), mostra o aviso "compartilhar com áudio só funciona no
-     Chrome/Edge do computador" e desmarca a checkbox;
-  2. **depois:** se pediu áudio e `getAudioTracks().length === 0`, avisa que a transmissão segue sem som.
+- Detecção de suporte (etapa 4): **pelo recurso e pelo resultado, nunca pelo nome do navegador**
+  (Opera GX e outros Chromium funcionam sem bloqueio). Código em `src/cliente/captura.ts`.
+  1. **antes:** `getSupportedConstraints().suppressLocalAudioPlayback === true` indica que o navegador
+     sabe capturar áudio de aba/sistema (só o Chromium tem essa restrição). Sem ela, a checkbox fica
+     desmarcada e desativada, com o aviso "Compartilhar com áudio só funciona no Chrome/Edge do computador",
+     e o app pede só vídeo (`audio: false`);
+  2. **depois:** se pediu áudio e `getAudioTracks().length === 0`, avisa: "Sem áudio. Marque
+     'Compartilhar áudio do sistema' ou escolha uma aba."
+- Opções enviadas: `video: true`, `audio: { suppressLocalAudioPlayback: false }` (ou `false`),
+  `systemAudio: "include"` (ou `"exclude"` sem áudio), `selfBrowserSurface: "exclude"`,
+  `surfaceSwitching: "include"`, `monitorTypeSurfaces: "include"`. Opções desconhecidas são ignoradas
+  por Firefox e Safari.
+- Erros: `NotAllowedError` (cancelou o seletor) vira só "Compartilhamento cancelado." em texto discreto.
+  O MDN não confirma o nome do erro do cancelamento; no Chrome é `NotAllowedError`.
+- A miniatura local recebe **só a faixa de vídeo** (`new MediaStream([video])`) e `muted = true`:
+  ninguém ouve a si mesmo.
 - Eco: `videoTrack.getSettings().displaySurface` retorna `"monitor"` (tela inteira), `"window"` ou
   `"browser"` (aba). Se for `"monitor"` com faixa de áudio, aparece o aviso de eco: o áudio do sistema
   inclui a call de voz e as telas que você está assistindo. A sugestão é compartilhar uma aba ou janela.

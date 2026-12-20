@@ -65,6 +65,20 @@ export function sairDaSala(eu: Sessao): boolean {
 	return true;
 }
 
+/**
+ * Marca ou desmarca o próprio AO VIVO. Só dentro de uma sala.
+ * Sem transmissão não há áudio (`audio` vira false quando `ativo` é false).
+ * Retorna 'fora_da_sala', 'mudou' ou 'igual' (nada a difundir).
+ */
+export function definirCompartilhando(eu: Sessao, ativo: boolean, audio: boolean): 'fora_da_sala' | 'mudou' | 'igual' {
+	if (eu.sala === null) return 'fora_da_sala';
+	const comAudio = ativo && audio;
+	if (eu.ao_vivo === ativo && eu.audio === comAudio) return 'igual';
+	eu.ao_vivo = ativo;
+	eu.audio = comAudio;
+	return 'mudou';
+}
+
 /** Monta a mensagem `lobby`: as 4 salas, na ordem, com seus membros e quem está conectado sem sala. */
 export function montarLobby(sessoes: readonly Sessao[]): MsgLobby {
 	const identificadas = sessoes.filter((x) => x.nick !== null);

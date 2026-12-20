@@ -89,6 +89,24 @@ SQLite, permitido no plano gratuito) e o observability ligado.
 3. Um WebSocket aberto de outra origem recebe 403.
 4. Roteiro completo: docs/TESTES.md, seção "Etapa 6".
 
+### Deploy de teste feito em 2026-12-19
+- **URL:** https://pragas-telas.pragas-telas.workers.dev (versão `afd0dc05-be0d-4017-aa40-cb64cdb461bb`).
+- **Subdomínio novo:** o subdomínio da conta foi criado na hora do deploy. O certificado HTTPS
+  (Let's Encrypt) levou cerca de 1 minuto para valer.
+- **Verificado sem a senha real:**
+  - certificado válido e página em HTTPS;
+  - `/api/*` responde 404;
+  - WebSocket `wss://` com a origem do site responde 101;
+  - outra origem e Origin ausente recebem 403;
+  - código ausente e código errado recebem `senha_incorreta`.
+- **Pendências observadas:**
+  - `http://` responde 200 em vez de redirecionar para `https://`. Sem HTTPS, o navegador não
+    deixa compartilhar a tela.
+  - O wrangler avisou que `workers_dev` e `preview_urls` estão ligados por padrão. As Preview URLs
+    criam um endereço por versão, que também exige a senha.
+  - Proposta para a próxima etapa: redirecionar para HTTPS e fixar `workers_dev: true` e
+    `preview_urls: false` no `wrangler.jsonc`.
+
 ## 4. Como desfazer
 Escolha conforme o caso:
 

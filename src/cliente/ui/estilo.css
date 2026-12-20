@@ -380,10 +380,144 @@ body {
 	align-items: start;
 }
 
+.sala-telas {
+	min-width: 0;
+}
+
+/* Grade responsiva: 1 coluna no celular, 2 a 3 no computador. */
 .grade-telas {
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
 	gap: 14px;
+}
+
+/* Clique para ampliar: ocupa a largura toda da grade (Esc volta). */
+.area-tela-ampliada {
+	grid-column: 1 / -1;
+	order: -1;
+}
+
+.area-tela-video {
+	cursor: zoom-in;
+}
+
+.area-tela-ampliada .area-tela-video {
+	cursor: zoom-out;
+	max-height: 78vh;
+}
+
+/* Estado vazio: ninguém compartilhando. */
+.grade-vazia {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 6px;
+	padding: 40px 20px;
+	border: var(--borda-fina);
+	border-radius: var(--raio);
+	text-align: center;
+	background: radial-gradient(circle at center, var(--cor-roxo-profundo), var(--cor-superficie) 70%);
+}
+
+.grade-vazia-rato {
+	width: 112px;
+	height: 112px;
+	margin-bottom: 6px;
+	filter: drop-shadow(0 6px 20px var(--cor-brilho-roxo));
+}
+
+.grade-vazia-titulo {
+	margin: 0;
+	font-weight: 600;
+	color: var(--cor-texto);
+}
+
+.grade-vazia .discreto {
+	margin: 0;
+	max-width: 36ch;
+}
+
+/* Seletor de qualidade: dois botões lado a lado. */
+.qualidade {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: wrap;
+}
+
+.segmento {
+	padding: 4px 12px;
+	border: var(--borda-fina);
+	border-radius: var(--raio-pilula);
+	background: var(--cor-superficie);
+	color: var(--cor-texto-2);
+	font: inherit;
+	font-size: 0.85rem;
+	cursor: pointer;
+}
+
+.segmento:hover {
+	border-color: var(--cor-roxo-claro);
+}
+
+.segmento[aria-pressed='true'] {
+	background: var(--cor-roxo);
+	border-color: var(--cor-roxo);
+	color: var(--cor-texto);
+}
+
+/* Barra de som e tamanho, sobre a base do vídeo assistido. */
+.palco-barra {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 6px 8px;
+	background: linear-gradient(transparent, var(--cor-sombra));
+}
+
+.palco-barra .espaco {
+	flex: 1;
+}
+
+.volume {
+	width: 110px;
+	accent-color: var(--cor-roxo-claro);
+}
+
+.palco-acoes {
+	flex-direction: column;
+	gap: 8px;
+}
+
+.aviso-eco {
+	margin: 0 16px;
+	max-width: 46ch;
+	padding: 6px 10px;
+	border-radius: var(--raio-pequeno);
+	background: var(--cor-sombra);
+	color: var(--cor-texto);
+	font-size: 0.8rem;
+	text-align: center;
+}
+
+/* Tela cheia: o vídeo ocupa tudo, a barra continua embaixo. */
+.palco:fullscreen {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: var(--cor-fundo);
+}
+
+.palco:fullscreen .area-tela-video {
+	width: 100%;
+	height: 100%;
+	max-height: none;
+	aspect-ratio: auto;
+	cursor: default;
 }
 
 .area-tela {

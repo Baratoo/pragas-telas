@@ -1,10 +1,12 @@
-// Tela da sala: nome, quem está nela, "Sair", compartilhar a própria tela e as áreas das telas.
+// Tela da sala: nome, quem está nela, "Sair", compartilhar a própria tela e a GRADE de transmissões.
 // Nicks SEMPRE como texto (via el/append), nunca innerHTML.
 import { LIMITE_POR_SALA, type Membro, type SalaLobby } from '../../compartilhado/protocolo';
 import type { Capacidade } from '../captura';
+import type { Qualidade } from '../rtc/qualidade';
 import type { EstadoAssistir } from '../rtc/transporte';
 import { el, iconeSom } from './dom';
 import { itemMembro } from './telaLobby';
+import { TEXTO_SALA } from './textos';
 
 export type AcoesSala = {
 	aoSair(): void;
@@ -14,6 +16,7 @@ export type AcoesSala = {
 	/** Clique em "Assistir" (ou "Tentar de novo"). */
 	aoAssistir(alvo: string): void;
 	aoPararAssistir(alvo: string): void;
+	aoQualidade(q: Qualidade): void;
 };
 
 export type TelaSala = {
@@ -29,6 +32,13 @@ export type TelaSala = {
 	estadoAssistir(alvo: string, estado: EstadoAssistir | null): void;
 	/** Mídia recebida de `alvo`: vai para o <video> dele. */
 	midiaAssistir(alvo: string, stream: MediaStream): void;
+	/** Marca a qualidade escolhida no seletor. */
+	qualidade(q: Qualidade): void;
+	/**
+	 * Estou compartilhando a TELA INTEIRA com áudio: o que eu assistir vai junto na minha
+	 * transmissão. As telas assistidas começam mudas, com aviso e botão para ativar o som.
+	 */
+	modoEco(ativo: boolean): void;
 };
 
 /**
@@ -41,6 +51,16 @@ export function miniaturaLocal(faixaVideo: MediaStreamTrack): HTMLVideoElement {
 	video.volume = 0;
 	video.srcObject = new MediaStream([faixaVideo]);
 	return video;
+}
+
+/**
+ * Quem aparece na grade: eu (só enquanto compartilho), quem está AO VIVO e quem estou
+ * assistindo (mesmo que acabe de parar, até o lobby fechar a conexão). Eu primeiro.
+ */
+export function membrosNaGrade(sala: SalaLobby, meuId: string, euCompartilhando: boolean, assistindo: ReadonlySet<string>): Membro[] {
+	return sala.membros
+		.filter((m) => (m.id === meuId ? euCompartilhando : m.ao_vivo || assistindo.has(m.id)))
+		.sort((a, b) => Number(b.id === meuId) - Number(a.id === meuId));
 }
 
 /**
@@ -88,14 +108,19 @@ const TEXTO_ESTADO: Record<EstadoAssistir, string> = {
 	falhou: 'Falhou',
 };
 
-/** Uma tela que estou assistindo: o <video> sobrevive aos redesenhos da grade. */
+/** Uma tela que estou assistindo: o palco (com o <video>) sobrevive aos redesenhos da grade. */
 type Visao = {
 	palco: HTMLElement;
 	video: HTMLVideoElement;
 	rotulo: HTMLElement;
+	/** "Clique para ativar o som": o navegador bloqueou o som ou o modo eco silenciou. */
 	botaoSom: HTMLButtonElement;
+	avisoEco: HTMLElement;
 	botaoTentar: HTMLButtonElement;
 	botaoParar: HTMLButtonElement;
+	barra: HTMLElement;
+	botaoMudo: HTMLButtonElement;
+	volume: HTMLInputElement;
 };
 
 /**
@@ -117,10 +142,25 @@ export function tocarComSom(video: HTMLVideoElement, botaoSom: Pick<HTMLElement,
 	);
 }
 
+/**
+ * Como uma tela assistida começa a tocar: no modo eco, sempre muda (com aviso);
+ * senão tenta com som (o navegador ainda pode bloquear: ver tocarComSom).
+ */
+export function inicioDoSom(modoEco: boolean): 'mudo_eco' | 'com_som' {
+	return modoEco ? 'mudo_eco' : 'com_som';
+}
+
 export function criarTelaSala(acoes: AcoesSala, cap: Capacidade): TelaSala {
 	const titulo = el('h1', { class: 'titulo' });
 	const contagem = el('span', { class: 'sala-contagem' });
 	const grade = el('section', { class: 'grade-telas', 'aria-label': 'Telas da sala' });
+	const vazio = el(
+		'div',
+		{ class: 'grade-vazia' },
+		el('img', { class: 'grade-vazia-rato', src: '/logo-256.png', alt: '', width: '112', height: '112' }),
+		el('p', { class: 'grade-vazia-titulo' }, TEXTO_SALA.vazio_titulo),
+		el('p', { class: 'discreto' }, cap.tela ? TEXTO_SALA.vazio_compartilhar : TEXTO_SALA.vazio_assistir),
+	);
 	const lista = el('ul', { class: 'lista-membros' });
 	const botaoSair = el('button', { type: 'button', class: 'botao' }, 'Sair da sala');
 	botaoSair.addEventListener('click', () => acoes.aoSair());
@@ -139,11 +179,26 @@ export function criarTelaSala(acoes: AcoesSala, cap: Capacidade): TelaSala {
 		el('label', { class: 'caixa', for: 'incluir-audio' }, caixaAudio, 'Incluir áudio'),
 	);
 
+	// Qualidade: vale antes e durante a transmissão (muda na hora para quem já assiste).
+	const opcoesQualidade: Record<Qualidade, HTMLButtonElement> = {
+		texto: el('button', { type: 'button', class: 'segmento', 'aria-pressed': 'false', title: 'Texto, código, planilha: mais nitidez' }, 'Texto'),
+		jogo: el('button', { type: 'button', class: 'segmento', 'aria-pressed': 'false', title: 'Jogo, vídeo: mais fluidez' }, 'Jogo'),
+	};
+	for (const q of ['texto', 'jogo'] as const) opcoesQualidade[q].addEventListener('click', () => acoes.aoQualidade(q));
+	const seletorQualidade = el(
+		'div',
+		{ class: 'qualidade', role: 'group', 'aria-label': 'Qualidade da sua transmissão' },
+		el('span', { class: 'discreto' }, 'Qualidade:'),
+		opcoesQualidade.texto,
+		opcoesQualidade.jogo,
+	);
+
 	const controles = cap.tela
 		? el(
 				'div',
 				{ class: 'compartilhar' },
 				linhaCompartilhar,
+				seletorQualidade,
 				!cap.audio && el('p', { class: 'discreto' }, 'Compartilhar com áudio só funciona no Chrome/Edge do computador.'),
 				statusCaptura,
 			)
@@ -177,7 +232,7 @@ export function criarTelaSala(acoes: AcoesSala, cap: Capacidade): TelaSala {
 		el(
 			'div',
 			{ class: 'sala-corpo' },
-			grade,
+			el('div', { class: 'sala-telas' }, vazio, grade),
 			el(
 				'aside',
 				{ class: 'cartao no-lobby', 'aria-labelledby': 'titulo-na-sala' },
@@ -189,27 +244,99 @@ export function criarTelaSala(acoes: AcoesSala, cap: Capacidade): TelaSala {
 
 	let miniatura: HTMLVideoElement | null = null;
 	let ultimo: { sala: SalaLobby; meuId: string } | null = null;
+	let eco = false;
 	const visoes = new Map<string, Visao>();
+	/** Cartões já montados, reaproveitados enquanto nada visível mudar (a tela cheia não cai). */
+	const cartoes = new Map<string, { assinatura: string; figura: HTMLElement }>();
+	/** Quem está ampliado (ocupa a largura toda da grade). */
+	let ampliado: string | null = null;
+
+	function alternarAmpliar(id: string): void {
+		ampliado = ampliado === id ? null : id;
+		desenharGrade();
+	}
+
+	// Esc sai do ampliado (a tela cheia o navegador já fecha sozinho com Esc).
+	document.addEventListener('keydown', (e) => {
+		if (e.key === 'Escape' && ampliado && !document.fullscreenElement) {
+			ampliado = null;
+			desenharGrade();
+		}
+	});
+
+	function atualizarSom(v: Visao): void {
+		const mudo = v.video.muted;
+		v.botaoMudo.textContent = mudo ? 'Ativar som' : 'Silenciar';
+		v.botaoMudo.setAttribute('aria-pressed', String(mudo));
+		v.volume.value = String(v.video.volume);
+	}
 
 	function criarVisao(alvo: string): Visao {
 		const video = el('video', { class: 'area-tela-video', autoplay: '', playsinline: '' });
 		video.playsInline = true; // no iPhone, toca dentro da página (sem abrir em tela cheia)
+		video.title = 'Clique para ampliar';
+		video.addEventListener('click', () => alternarAmpliar(alvo));
 		const rotulo = el('span', { class: 'estado-assistir', role: 'status' });
 		const botaoSom = el('button', { type: 'button', class: 'botao botao-primario botao-som' }, 'Clique para ativar o som');
 		botaoSom.hidden = true;
-		botaoSom.addEventListener('click', () => {
-			video.muted = false;
-			video.play().then(
-				() => (botaoSom.hidden = true),
-				() => {},
-			);
-		});
+		const avisoEco = el('p', { class: 'aviso-eco' }, TEXTO_SALA.eco_assistir);
+		avisoEco.hidden = true;
 		const botaoTentar = el('button', { type: 'button', class: 'botao' }, 'Tentar de novo');
 		botaoTentar.addEventListener('click', () => acoes.aoAssistir(alvo));
 		const botaoParar = el('button', { type: 'button', class: 'botao botao-pequeno' }, 'Parar de assistir');
 		botaoParar.addEventListener('click', () => acoes.aoPararAssistir(alvo));
-		const palco = el('div', { class: 'palco' }, video, rotulo, el('div', { class: 'palco-acoes' }, botaoSom, botaoTentar));
-		return { palco, video, rotulo, botaoSom, botaoTentar, botaoParar };
+
+		// Barra de som e tamanho (some quando não há vídeo).
+		const botaoMudo = el('button', { type: 'button', class: 'botao botao-pequeno', 'aria-pressed': 'false' }, 'Silenciar');
+		const volume = el('input', { type: 'range', class: 'volume', min: '0', max: '1', step: '0.05', value: '1', 'aria-label': 'Volume' });
+		const botaoAmpliar = el('button', { type: 'button', class: 'botao botao-pequeno' }, 'Ampliar');
+		const botaoCheia = el('button', { type: 'button', class: 'botao botao-pequeno' }, 'Tela cheia');
+		botaoCheia.hidden = !document.fullscreenEnabled;
+		const barra = el('div', { class: 'palco-barra' }, botaoMudo, volume, el('span', { class: 'espaco' }), botaoAmpliar, botaoCheia);
+		barra.hidden = true;
+
+		const palco = el(
+			'div',
+			{ class: 'palco' },
+			video,
+			rotulo,
+			el('div', { class: 'palco-acoes' }, botaoSom, avisoEco, botaoTentar),
+			barra,
+		);
+		const v: Visao = { palco, video, rotulo, botaoSom, avisoEco, botaoTentar, botaoParar, barra, botaoMudo, volume };
+
+		const ativarSom = () => {
+			video.muted = false;
+			if (video.volume === 0) video.volume = 1;
+			video.play().catch(() => {});
+			botaoSom.hidden = true;
+			avisoEco.hidden = true;
+			atualizarSom(v);
+		};
+		botaoSom.addEventListener('click', ativarSom);
+		botaoMudo.addEventListener('click', () => {
+			if (video.muted) ativarSom();
+			else {
+				video.muted = true;
+				atualizarSom(v);
+			}
+		});
+		volume.addEventListener('input', () => {
+			video.volume = Number(volume.value);
+			// Mexer no volume para cima tira do mudo (como em qualquer player).
+			if (video.volume > 0 && video.muted) ativarSom();
+			else atualizarSom(v);
+		});
+		botaoAmpliar.addEventListener('click', () => alternarAmpliar(alvo));
+		botaoCheia.addEventListener('click', () => {
+			if (document.fullscreenElement === palco) void document.exitFullscreen();
+			else palco.requestFullscreen().catch(() => {});
+		});
+		palco.addEventListener('fullscreenchange', () => {
+			botaoCheia.textContent = document.fullscreenElement === palco ? 'Sair da tela cheia' : 'Tela cheia';
+		});
+		video.addEventListener('volumechange', () => atualizarSom(v));
+		return v;
 	}
 
 	function botaoAssistir(alvo: string): HTMLElement {
@@ -223,19 +350,40 @@ export function criarTelaSala(acoes: AcoesSala, cap: Capacidade): TelaSala {
 		);
 	}
 
+	function montarCartao(m: Membro, meuId: string): HTMLElement {
+		const v = visoes.get(m.id);
+		if (m.id === meuId) return areaTela(m, meuId, miniatura);
+		if (v) return areaTela(m, meuId, null, { conteudo: v.palco, acao: v.botaoParar });
+		return areaTela(m, meuId, null, { conteudo: botaoAssistir(m.id) });
+	}
+
 	function desenharGrade(): void {
 		if (!ultimo) return;
 		const { sala, meuId } = ultimo;
-		// Eu primeiro, depois os outros na ordem do servidor.
-		const ordenados = [...sala.membros].sort((a, b) => Number(b.id === meuId) - Number(a.id === meuId));
-		grade.replaceChildren(
-			...ordenados.map((m) => {
-				const v = visoes.get(m.id);
-				if (v) return areaTela(m, meuId, miniatura, { conteudo: v.palco, acao: v.botaoParar });
-				if (m.ao_vivo && m.id !== meuId) return areaTela(m, meuId, miniatura, { conteudo: botaoAssistir(m.id) });
-				return areaTela(m, meuId, miniatura);
-			}),
-		);
+		const membros = membrosNaGrade(sala, meuId, miniatura !== null, new Set(visoes.keys()));
+		vazio.hidden = membros.length > 0;
+		grade.hidden = membros.length === 0;
+		if (ampliado && !membros.some((m) => m.id === ampliado)) ampliado = null;
+
+		const desejados = membros.map((m) => {
+			const tipo = m.id === meuId ? 'eu' : visoes.has(m.id) ? 'visao' : 'assistir';
+			const assinatura = `${tipo}|${m.nick}|${m.ao_vivo}|${m.audio}`;
+			let c = cartoes.get(m.id);
+			if (!c || c.assinatura !== assinatura) {
+				c = { assinatura, figura: montarCartao(m, meuId) };
+				cartoes.set(m.id, c);
+			}
+			c.figura.classList.toggle('area-tela-ampliada', ampliado === m.id);
+			return c.figura;
+		});
+		for (const id of [...cartoes.keys()]) if (!membros.some((m) => m.id === id)) cartoes.delete(id);
+
+		// Move só o que está fora do lugar: um nó removido do documento sai da tela cheia.
+		desejados.forEach((no, i) => {
+			if (grade.children[i] !== no) grade.insertBefore(no, grade.children[i] ?? null);
+		});
+		while (grade.children.length > desejados.length) grade.lastElementChild!.remove();
+
 		// Mover um <video> no DOM pode pausá-lo: garante que continuam rodando.
 		if (miniatura?.paused) miniatura.play().catch(() => {});
 		for (const v of visoes.values()) if (v.video.srcObject && v.video.paused) v.video.play().catch(() => {});
@@ -259,6 +407,12 @@ export function criarTelaSala(acoes: AcoesSala, cap: Capacidade): TelaSala {
 		compartilhando(faixaVideo, avisos = []) {
 			if (miniatura) miniatura.srcObject = null;
 			miniatura = faixaVideo ? miniaturaLocal(faixaVideo) : null;
+			if (miniatura && ultimo) {
+				const meuId = ultimo.meuId;
+				miniatura.title = 'Clique para ampliar';
+				miniatura.addEventListener('click', () => alternarAmpliar(meuId));
+			}
+			if (ultimo) cartoes.delete(ultimo.meuId); // a miniatura mudou: remonta o meu cartão
 			faixa.hidden = !faixaVideo;
 			linhaCompartilhar.hidden = !!faixaVideo;
 			listaAvisos.replaceChildren(...avisos.map((a) => el('li', {}, a)));
@@ -275,7 +429,10 @@ export function criarTelaSala(acoes: AcoesSala, cap: Capacidade): TelaSala {
 		estadoAssistir(alvo, estado) {
 			let v = visoes.get(alvo);
 			if (estado === null) {
-				if (v) v.video.srcObject = null;
+				if (v) {
+					if (document.fullscreenElement === v.palco) void document.exitFullscreen();
+					v.video.srcObject = null;
+				}
 				visoes.delete(alvo);
 				desenharGrade();
 				return;
@@ -287,8 +444,10 @@ export function criarTelaSala(acoes: AcoesSala, cap: Capacidade): TelaSala {
 			v.rotulo.textContent = TEXTO_ESTADO[estado];
 			v.rotulo.className = `estado-assistir estado-${estado}`;
 			v.botaoTentar.hidden = estado !== 'falhou';
+			v.barra.hidden = estado === 'falhou';
 			if (estado !== 'ao_vivo') {
 				v.botaoSom.hidden = true;
+				v.avisoEco.hidden = true;
 				if (estado === 'falhou') v.video.srcObject = null;
 			}
 			desenharGrade();
@@ -297,7 +456,31 @@ export function criarTelaSala(acoes: AcoesSala, cap: Capacidade): TelaSala {
 			const v = visoes.get(alvo);
 			if (!v || v.video.srcObject === stream) return;
 			v.video.srcObject = stream;
-			void tocarComSom(v.video, v.botaoSom);
+			if (inicioDoSom(eco) === 'mudo_eco') {
+				v.video.muted = true;
+				v.botaoSom.hidden = false;
+				v.avisoEco.hidden = false;
+				v.video.play().catch(() => {});
+			} else {
+				void tocarComSom(v.video, v.botaoSom);
+			}
+			atualizarSom(v);
+		},
+		qualidade(q) {
+			for (const k of ['texto', 'jogo'] as const) opcoesQualidade[k].setAttribute('aria-pressed', String(k === q));
+		},
+		modoEco(ativo) {
+			eco = ativo;
+			for (const v of visoes.values()) {
+				if (ativo && v.video.srcObject && !v.video.muted) {
+					// Já estava tocando com som: silencia agora, senão volta para a minha transmissão.
+					v.video.muted = true;
+					v.botaoSom.hidden = false;
+					v.avisoEco.hidden = false;
+				} else if (!ativo) {
+					v.avisoEco.hidden = true;
+				}
+			}
 		},
 	};
 }

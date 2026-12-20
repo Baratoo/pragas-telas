@@ -17,6 +17,7 @@ paths:
 - Candidatos ICE que chegam antes da descrição remota vão para uma fila.
 - Até a etapa 8, `iceServers` é só `stun:stun.cloudflare.com:3478` (constante em `main.ts`). Depois, sempre de `GET /api/ice`. Nunca colocar credencial TURN no código.
 - Fechar uma conexão nunca para a captura local; ela é parada por quem a controla (`Captura`).
-- Qualidade: `videoTrack.contentHint = "detail"` (texto) ou `"motion"` (jogo).
+- Qualidade: `videoTrack.contentHint = "detail"` (texto) ou `"motion"` (jogo), mais limites por espectador
+  via `setParameters` (perfis em `rtc/qualidade.ts`, que é a fonte única dos números).
 - Fechar a conexão e liberar recursos em `fim_assistir`, na saída da sala ou com `ao_vivo:false`.
 - Testável: lógica de estado em funções puras, com testes em `tests/`.

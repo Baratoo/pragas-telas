@@ -3,6 +3,9 @@
 	"name": "pragas-telas",
 	"main": "src/servidor/index.ts",
 	"compatibility_date": "2026-12-19",
+	// Endereço *.workers.dev ligado; Preview URLs (um endereço por versão) desligadas.
+	"workers_dev": true,
+	"preview_urls": false,
 	// Arquivos do front gerados pelo Vite (npm run build). /ws e /api/* passam primeiro pelo Worker.
 	"assets": {
 		"directory": "./dist",

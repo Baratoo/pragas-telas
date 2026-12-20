@@ -8,12 +8,17 @@ import { Captura, capacidade, type DispositivosMidia, type ResultadoCaptura } fr
 import { Conexao } from './conexao';
 import { TransporteP2P, type ConexaoPar } from './rtc/p2p';
 import type { Transporte } from './rtc/transporte';
-import { nomeDaSala, rotaDaSala, salaDaRota } from './rotas';
+import { ehQualidade, QUALIDADE_PADRAO, type Qualidade } from './rtc/qualidade';
+import { nomeDaSala, rotaDaSala, salaDaRota, urlHttps } from './rotas';
 import { avisar } from './ui/aviso';
 import { criarTelaEntrada, salvarCodigo } from './ui/telaEntrada';
 import { criarTelaLobby } from './ui/telaLobby';
 import { criarTelaSala } from './ui/telaSala';
 import { TEXTO_CAPTURA, TEXTO_CONEXAO_CAIU, TEXTO_ERRO, TEXTO_SEM_CONEXAO } from './ui/textos';
+
+// http:// num domínio de verdade → mesma página em https:// (sem HTTPS não dá para compartilhar tela).
+const paraHttps = urlHttps(location);
+if (paraHttps) location.replace(paraHttps);
 
 const app = document.getElementById('app')!;
 const conexao = new Conexao();
@@ -121,9 +126,33 @@ const sala = criarTelaSala(
 		aoParar() {
 			pararCaptura(true);
 		},
+		aoQualidade(q) {
+			definirQualidade(q);
+			try {
+				localStorage.setItem(CHAVE_QUALIDADE, q);
+			} catch {
+				// sem storage: vale só nesta visita
+			}
+		},
 	},
 	cap,
 );
+
+// ---------- qualidade ("texto" ou "jogo"), lembrada no navegador ----------
+const CHAVE_QUALIDADE = 'pragas-telas:qualidade';
+function definirQualidade(q: Qualidade): void {
+	transporte.definirQualidade(q); // vale na hora para quem já assiste
+	sala.qualidade(q);
+}
+{
+	let salva: string | null = null;
+	try {
+		salva = localStorage.getItem(CHAVE_QUALIDADE);
+	} catch {
+		// ignora
+	}
+	definirQualidade(ehQualidade(salva) ? salva : QUALIDADE_PADRAO);
+}
 
 transporte.aoEstado((alvo, estado) => sala.estadoAssistir(alvo, estado));
 transporte.aoMidia((alvo, stream) => sala.midiaAssistir(alvo, stream));
@@ -140,6 +169,8 @@ function tratarCaptura(r: ResultadoCaptura, onde: IdSala | null): void {
 			salaDaCaptura = atual;
 			transporte.definirTransmissao(r.stream); // pronto para atender pedidos de assistir
 			sala.compartilhando(r.video, r.avisos.map((a) => TEXTO_CAPTURA[a]));
+			// Tela inteira com áudio: o que eu assistir volta para os outros → assistidas começam mudas.
+			sala.modoEco(r.avisos.includes('eco'));
 			conexao.enviar({ tipo: 'compartilhando', ativo: true, audio: r.audio });
 			return;
 		}
@@ -165,6 +196,7 @@ function pararCaptura(avisarServidor: boolean): void {
 	transporte.definirTransmissao(null); // fecha as conexões com quem me assistia
 	salaDaCaptura = null;
 	sala.compartilhando(null);
+	sala.modoEco(false);
 	if (estava && avisarServidor) conexao.enviar({ tipo: 'compartilhando', ativo: false, audio: false });
 }
 

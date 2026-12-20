@@ -104,8 +104,8 @@ SQLite, permitido no plano gratuito) e o observability ligado.
     deixa compartilhar a tela.
   - O wrangler avisou que `workers_dev` e `preview_urls` estão ligados por padrão. As Preview URLs
     criam um endereço por versão, que também exige a senha.
-  - Proposta para a próxima etapa: redirecionar para HTTPS e fixar `workers_dev: true` e
-    `preview_urls: false` no `wrangler.jsonc`.
+  - Resolvido na etapa 7 (vale a partir do próximo deploy): o app troca para HTTPS sozinho, e o
+    `wrangler.jsonc` fixa `workers_dev: true` e `preview_urls: false`.
 
 ## 4. Como desfazer
 Escolha conforme o caso:

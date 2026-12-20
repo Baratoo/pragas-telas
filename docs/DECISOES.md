@@ -110,6 +110,33 @@ Confira de novo antes de mudanças grandes, porque os planos mudam.
 - O botão "Parar" é vermelho discreto. É a **única** cor fora da paleta e fica definida como
   variável em `src/cliente/ui/tema.css` (aprovado em 2026-12-19).
 
+## 6c. Qualidade, grade e eco (etapa 7, 2026-12-19)
+- **Perfis, por espectador** (em mesh, quem compartilha manda uma cópia para cada um, até 5):
+
+  | Perfil | `contentHint` | Altura máx. | fps máx. | Bitrate | Sob aperto |
+  |---|---|---|---|---|---|
+  | Texto | `detail` | 1080 | 15 | 1,5 Mbps | mantém a resolução |
+  | Jogo | `motion` | 720 | 30 | 2,5 Mbps | mantém o fps |
+
+  - Aplicados com `RTCRtpSender.setParameters` (`maxBitrate`, `maxFramerate`,
+    `scaleResolutionDownBy`, `degradationPreference`), logo depois de `getParameters`, como pede a MDN.
+  - Aplicados ao criar a oferta, de novo ao conectar e na hora em que a qualidade muda.
+  - Com 5 espectadores no Jogo, o pior caso fica em cerca de 12,5 Mbps de upload.
+  - O padrão é **Jogo**, e a escolha fica lembrada no navegador.
+- **Grade:** mostra só quem transmite (eu primeiro, enquanto compartilho). Quem só está na
+  sala aparece na lista "Na sala". Os cartões são reaproveitados enquanto nada visível muda:
+  tirar o vídeo da página derrubaria a tela cheia a cada atualização do lobby.
+- **Tela cheia** fica no palco do vídeo, com a barra de som. **Ampliar** é só CSS: o cartão
+  ocupa a largura toda da grade, e o Esc volta.
+- **Modo eco:** enquanto eu compartilho a tela inteira com áudio, o que eu assisto também
+  entra na minha transmissão.
+  - As telas assistidas começam mudas, com aviso e botão para ativar o som.
+  - As que já tocavam com som são silenciadas na hora.
+  - Ao parar de compartilhar, o modo desliga.
+- **HTTPS:** o próprio app troca `http://` por `https://` ao abrir, sem custo de Worker.
+  Localhost e IPs ficam em http, para o dev. O `wrangler.jsonc` fixa `workers_dev: true` e
+  `preview_urls: false`.
+
 ## 8b. Senha do servidor e Origin (etapa 6, 2026-12-19)
 - **Onde fica a senha.** O secret `SENHA_SERVIDOR` fica no `.dev.vars` local ou é definido com
   `wrangler secret put`. Quem cria os dois é o usuário (docs/DEPLOY.md).

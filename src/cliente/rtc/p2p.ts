@@ -10,11 +10,13 @@
 // rejeitaria com InvalidStateError, segundo a MDN) e entram logo depois dela.
 // Sem dependência direta do navegador: recebe a fábrica de conexões, para testar com simulação.
 import type { MensagemCliente } from '../../compartilhado/protocolo';
+import { aplicarDica, aplicarNoEmissor, PERFIS, QUALIDADE_PADRAO, type EmissorRtp, type Qualidade } from './qualidade';
 import type { EstadoAssistir, MsgTransporte, Transporte } from './transporte';
 
 /** O que usamos de RTCPeerConnection (a real é convertida para este tipo em main.ts). */
 export type ConexaoPar = {
 	addTrack(track: MediaStreamTrack, ...streams: MediaStream[]): unknown;
+	getSenders(): EmissorRtp[];
 	setLocalDescription(descricao?: RTCSessionDescriptionInit): Promise<void>;
 	setRemoteDescription(descricao: RTCSessionDescriptionInit): Promise<void>;
 	addIceCandidate(candidato: RTCIceCandidateInit): Promise<void>;
@@ -72,6 +74,7 @@ type Entrada = Par & {
 
 export class TransporteP2P implements Transporte {
 	private stream: MediaStream | null = null;
+	private qualidade: Qualidade = QUALIDADE_PADRAO;
 	private readonly saidas = new Map<string, Par>();
 	private readonly entradas = new Map<string, Entrada>();
 	private ouvirEstado: (alvo: string, estado: EstadoAssistir) => void = () => {};
@@ -95,6 +98,28 @@ export class TransporteP2P implements Transporte {
 	definirTransmissao(stream: MediaStream | null): void {
 		this.stream = stream;
 		if (!stream) for (const id of [...this.saidas.keys()]) this.encerrarEspectador(id);
+		else aplicarDica(this.faixaVideo(), PERFIS[this.qualidade]);
+	}
+
+	definirQualidade(q: Qualidade): void {
+		this.qualidade = q;
+		aplicarDica(this.faixaVideo(), PERFIS[q]);
+		for (const par of this.saidas.values()) if (par.pc) this.aplicarQualidade(par.pc);
+	}
+
+	qualidadeAtual(): Qualidade {
+		return this.qualidade;
+	}
+
+	private faixaVideo(): MediaStreamTrack | undefined {
+		return this.stream?.getTracks().find((t) => t.kind === 'video');
+	}
+
+	/** Limites do perfil em cada emissor de vídeo da conexão (por espectador). */
+	private aplicarQualidade(pc: ConexaoPar): void {
+		const faixa = this.faixaVideo() as (MediaStreamTrack & { getSettings?: () => MediaTrackSettings }) | undefined;
+		const altura = faixa?.getSettings?.().height;
+		for (const emissor of pc.getSenders()) void aplicarNoEmissor(emissor, PERFIS[this.qualidade], altura);
 	}
 
 	espectadores(): string[] {
@@ -120,7 +145,10 @@ export class TransporteP2P implements Transporte {
 			if (e.candidate) this.sinal(espectador, { papel: 'emissor', candidato: e.candidate.toJSON() });
 		};
 		pc.onconnectionstatechange = () => {
-			if (pc.connectionState === 'failed' && this.saidas.get(espectador) === par) this.encerrarEspectador(espectador);
+			if (this.saidas.get(espectador) !== par) return;
+			if (pc.connectionState === 'failed') this.encerrarEspectador(espectador);
+			// Reaplica ao conectar: antes disso alguns navegadores ainda não têm os parâmetros.
+			else if (pc.connectionState === 'connected') this.aplicarQualidade(pc);
 		};
 		// Vídeo e áudio (se houver) na mesma conexão, no mesmo stream.
 		for (const faixa of stream.getTracks()) pc.addTrack(faixa, stream);
@@ -128,6 +156,7 @@ export class TransporteP2P implements Transporte {
 		try {
 			await pc.setLocalDescription(); // sem argumento: o navegador cria a oferta
 			if (this.saidas.get(espectador) !== par || !pc.localDescription) return;
+			this.aplicarQualidade(pc);
 			this.sinal(espectador, { papel: 'emissor', sdp: copiarDescricao(pc.localDescription) });
 		} catch {
 			if (this.saidas.get(espectador) === par) this.encerrarEspectador(espectador);

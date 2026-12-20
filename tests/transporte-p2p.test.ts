@@ -7,6 +7,24 @@ import type { MsgTransporte } from '../src/cliente/rtc/transporte';
 
 // ---------- simulações ----------
 
+/** RTCRtpSender simulado: guarda o último setParameters e exige o transactionId do getParameters. */
+class EmissorFalso {
+	aplicados: RTCRtpSendParameters[] = [];
+	private transacao = 0;
+	constructor(readonly track: { kind: string }) {}
+	getParameters(): RTCRtpSendParameters {
+		this.transacao++;
+		return { transactionId: String(this.transacao), encodings: [{}], headerExtensions: [], rtcp: {}, codecs: [] } as RTCRtpSendParameters;
+	}
+	async setParameters(p: RTCRtpSendParameters) {
+		if (p.transactionId !== String(this.transacao)) throw Object.assign(new Error('transação velha'), { name: 'InvalidModificationError' });
+		this.aplicados.push(structuredClone(p));
+	}
+	get ultimo() {
+		return this.aplicados.at(-1);
+	}
+}
+
 class PCFalsa implements ConexaoPar {
 	static todas: PCFalsa[] = [];
 	readonly config: RTCConfiguration;
@@ -27,6 +45,11 @@ class PCFalsa implements ConexaoPar {
 	}
 	addTrack(faixa: MediaStreamTrack, ...streams: MediaStream[]) {
 		this.faixas.push({ faixa, streams });
+		this.emissores.push(new EmissorFalso(faixa));
+	}
+	readonly emissores: EmissorFalso[] = [];
+	getSenders() {
+		return this.emissores;
 	}
 	async setLocalDescription() {
 		const type: RTCSdpType = this.remoteDescription?.type === 'offer' ? 'answer' : 'offer';

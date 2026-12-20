@@ -5,6 +5,9 @@
 import { spawn } from 'node:child_process';
 
 const URL_WS = process.argv[2] ?? 'ws://localhost:8787/ws';
+// Etapa 6: o servidor exige Origin do próprio site; com senha, defina CODIGO_TESTE no ambiente.
+const OPCOES_WS = { headers: { Origin: new URL(URL_WS.replace(/^ws/, 'http')).origin } };
+const CODIGO = process.env.CODIGO_TESTE;
 const TEMPO = 5000;
 
 class Cliente {
@@ -12,7 +15,7 @@ class Cliente {
 		this.nick = nick;
 		this.lobby = null;
 		this.esperas = [];
-		this.ws = new WebSocket(URL_WS);
+		this.ws = new WebSocket(URL_WS, OPCOES_WS);
 		this.ws.addEventListener('message', (e) => {
 			const m = JSON.parse(e.data);
 			if (m.tipo === 'bem_vindo') this.id = m.id;
@@ -23,7 +26,7 @@ class Cliente {
 	abrir() {
 		return new Promise((r, j) => {
 			this.ws.addEventListener('open', () => {
-				this.enviar({ tipo: 'hello', nick: this.nick });
+				this.enviar({ tipo: 'hello', nick: this.nick, codigo: CODIGO });
 				this.esperar((m) => m.tipo === 'lobby' && this.id, 'lobby inicial').then(() => r(this), j);
 			});
 			this.ws.addEventListener('error', () => j(new Error(`falha ao conectar em ${URL_WS}`)));
@@ -97,7 +100,7 @@ try {
 	// Queda brusca dentro da sala: processo morto sem fechar o WebSocket.
 	const filho = spawn(process.execPath, [
 		'-e',
-		`const ws=new WebSocket(${JSON.stringify(URL_WS)});ws.onopen=()=>ws.send(JSON.stringify({tipo:'hello',nick:'Caiu'}));` +
+		`const ws=new WebSocket(${JSON.stringify(URL_WS)},${JSON.stringify(OPCOES_WS)});ws.onopen=()=>ws.send(JSON.stringify({tipo:'hello',nick:'Caiu',codigo:${JSON.stringify(CODIGO ?? null)}??undefined}));` +
 			`ws.onmessage=(e)=>{const m=JSON.parse(e.data);if(m.tipo==='bem_vindo')ws.send(JSON.stringify({tipo:'entrar',sala:'sala-3'}))};setInterval(()=>{},1000);`,
 	]);
 	await obs.esperar((m) => m.tipo === 'lobby' && sala(m, 'sala-3').membros.some((x) => x.nick === 'Caiu'), 'Caiu entrar na sala 3');

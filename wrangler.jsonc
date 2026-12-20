@@ -25,6 +25,12 @@
 			}
 		]
 	},
+	// Senha do servidor. Obrigatória no deploy: `wrangler deploy` falha se o secret não existir
+	// no Worker (nunca sobe aberto por engano). No `wrangler dev` falta só gera aviso e o app
+	// roda aberto. O valor NUNCA fica aqui: local em .dev.vars, produção com `wrangler secret put`.
+	"secrets": {
+		"required": ["SENHA_SERVIDOR"]
+	},
 	"observability": {
 		"enabled": true
 	}

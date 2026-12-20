@@ -9,6 +9,7 @@ import { destinoDoSinal, encerrarAssistir, pararAssistir, pedirAssistir, type Se
 const s = (id: string, sala: Sessao['sala'], ao_vivo = false, assistindo: string[] = []): Sessao => ({
 	id,
 	nick: id.toUpperCase(),
+	tentativas: 0,
 	sala,
 	ao_vivo,
 	audio: ao_vivo,

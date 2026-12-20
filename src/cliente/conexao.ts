@@ -30,6 +30,11 @@ export class Conexao {
 		});
 	}
 
+	/** O WebSocket está aberto (dá para mandar outro `hello` sem reconectar). */
+	get aberta(): boolean {
+		return this.ws?.readyState === WebSocket.OPEN;
+	}
+
 	enviar(msg: MensagemCliente): void {
 		if (this.ws?.readyState !== WebSocket.OPEN) return;
 		console.debug('[ws] →', msg);

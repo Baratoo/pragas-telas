@@ -110,6 +110,29 @@ Confira de novo antes de mudanças grandes, porque os planos mudam.
 - O botão "Parar" é vermelho discreto. É a **única** cor fora da paleta e fica definida como
   variável em `src/cliente/ui/tema.css` (aprovado em 2026-12-19).
 
+## 8b. Senha do servidor e Origin (etapa 6, 2026-12-19)
+- **Onde fica a senha.** O secret `SENHA_SERVIDOR` fica no `.dev.vars` local ou é definido com
+  `wrangler secret put`. Quem cria os dois é o usuário (docs/DEPLOY.md).
+- **Deploy sem senha é bloqueado.** `"secrets": {"required": ["SENHA_SERVIDOR"]}` no
+  `wrangler.jsonc` faz `wrangler deploy` falhar se o secret não existir no Worker. No
+  `wrangler dev`, falta de secret só gera aviso, e o app roda aberto.
+- **Comparação em tempo constante.** Usa `crypto.subtle.timingSafeEqual`, como no exemplo
+  oficial da Cloudflare. Quando os tamanhos diferem, compara o código consigo mesmo e nega. Fora
+  dos Workers (testes no Node), usa um XOR acumulado equivalente.
+- **5 tentativas por conexão.** O contador fica no attachment, sem timers.
+  - **Interpretação do pedido.** O pedido dizia "código errado fecha a conexão" e também
+    "5 tentativas por conexão", que só fazem sentido juntos se a conexão ficar aberta entre as
+    tentativas. Por isso: tentativas 1 a 4 respondem `senha_incorreta` com a conexão aberta, e a
+    5ª fecha a conexão.
+  - **Limite conhecido.** O limite é por conexão: um script pode abrir outra conexão e tentar de novo. Para um grupo
+    pequeno com um código combinado por fora, isso basta. Se virar problema, dá para pôr uma
+    regra de rate limiting da Cloudflare em `/ws`. Antes, é preciso conferir o que o plano gratuito oferece.
+- **Origin.** `/ws` só aceita `Origin` igual à origem do próprio site; o resto recebe 403
+  (RFC 6455, seção 10.2). Isso protege contra outra página usando o navegador de alguém. Não
+  barra scripts fora do navegador, que podem forjar o cabeçalho: para isso existe a senha.
+- **Lembrar o código.** O navegador guarda o código no `localStorage` só depois que o servidor
+  o aceitou. Se o servidor recusar o código, ele é esquecido.
+
 ## 9. Ambiente de desenvolvimento
 - A documentação do wrangler diz que ele roda em "macOS 13.5+, Windows 11, and Linux".
   **O Windows 10 não é oficialmente suportado.** Funcionou até agora (instalação, `wrangler types`),

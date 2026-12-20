@@ -23,7 +23,8 @@ transmissão** (jogo, vídeo, aba). Sem microfone, sem chat, sem contas.
 - Testes: `npm test` (vitest)
 - Lint/tipos: `npm run lint` (tsc --noEmit)
 - Tipos do Worker: `npm run cf-typegen` (rode após mudar o wrangler.jsonc)
-- Deploy: `npx wrangler deploy`, **só com confirmação explícita do usuário na hora**
+- Deploy: `npm run deploy` (build + `wrangler deploy`), **só com confirmação explícita do usuário na hora**.
+  Senha, `.dev.vars`, `secret put` e como desfazer: docs/DEPLOY.md (passos feitos pelo usuário)
 
 ## Estrutura
 - `src/compartilhado/protocolo.ts`: tipos das mensagens (fonte única, espelha PROTOCOLO.md)
@@ -32,10 +33,11 @@ transmissão** (jogo, vídeo, aba). Sem microfone, sem chat, sem contas.
 - `src/cliente/ui/`: telas, `tema.css`
 - `public/`: `pragas-logo.png` (original, não alterar) e versões pequenas (`favicon.ico`,
   `favicon-32.png`, `favicon-192.png`, `logo-256.png`) geradas por `scripts/gerar-favicons.ps1`
-- `scripts/`: `dev.mjs`, `testar-hello.mjs`, `testar-presenca.mjs`, `testar-salas.mjs` (testes de ponta a ponta com o dev rodando)
+- `scripts/`: `dev.mjs`, `testar-hello.mjs`, `testar-presenca.mjs`, `testar-salas.mjs`, `testar-senha.mjs` (testes de ponta a ponta com o dev rodando;
+  mandam `Origin` e usam `CODIGO_TESTE` quando há senha)
 - Commits no PowerShell 5.1: use `git commit -F arquivo` (aspas duplas em `-m` quebram os argumentos)
 - `src/cliente/captura.ts`: captura local com `getDisplayMedia` (capacidade pelo recurso, nunca pelo nome do navegador; testável com mocks)
-- `tests/`: vitest · `docs/`: PRD, protocolo, plano, decisões, TESTES.md (roteiro manual por etapa)
+- `tests/`: vitest · `docs/`: PRD, protocolo, plano, decisões, TESTES.md (roteiro manual por etapa), DEPLOY.md (senha e deploy)
 - Nicks na UI: sempre texto (`el()`/`textContent`), nunca `innerHTML` (há teste)
 
 ## Arquitetura (decidida; não mudar sem propor e esperar aprovação)

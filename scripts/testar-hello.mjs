@@ -1,13 +1,16 @@
 // Teste manual/automático da etapa 1: duas "abas" (dois WebSockets) trocam hello com o servidor local.
 // Uso: com `npm run dev` rodando, execute `node scripts/testar-hello.mjs` (URL opcional como argumento).
+// Etapa 6: o servidor exige Origin do próprio site; com senha, defina CODIGO_TESTE no ambiente.
 const base = process.argv[2] ?? 'ws://localhost:8787/ws';
+const ORIGEM = new URL(base.replace(/^ws/, 'http')).origin;
+const CODIGO = process.env.CODIGO_TESTE;
 
 function aba(nick) {
 	return new Promise((resolver, rejeitar) => {
-		const ws = new WebSocket(base);
+		const ws = new WebSocket(base, { headers: { Origin: ORIGEM } });
 		const recebidas = [];
 		const tempo = setTimeout(() => rejeitar(new Error(`${nick}: sem resposta em 5 s`)), 5000);
-		ws.addEventListener('open', () => ws.send(JSON.stringify({ tipo: 'hello', nick })));
+		ws.addEventListener('open', () => ws.send(JSON.stringify({ tipo: 'hello', nick, codigo: CODIGO })));
 		ws.addEventListener('message', (e) => {
 			const msg = JSON.parse(e.data);
 			recebidas.push(msg);

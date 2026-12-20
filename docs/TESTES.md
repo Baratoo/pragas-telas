@@ -68,3 +68,48 @@ Para ver as conexões abertas: `edge://webrtc-internals` ou `chrome://webrtc-int
   `fim_assistir`, parar de compartilhar, limpeza total e "Clique para ativar o som".
 - `tests/assistir-servidor.test.ts`: `assistir` e `sinal` só na mesma sala, alvo ao vivo, e o
   servidor nunca lê `dados`.
+
+## Etapa 6: senha do servidor e deploy de teste
+
+### Local (com `npm run dev`)
+Crie o `.dev.vars` como em docs/DEPLOY.md, seção 1. Sem ele, o app roda aberto e o terminal mostra
+o aviso "SENHA_SERVIDOR não definida: servidor ABERTO".
+
+| # | Faça | Esperado |
+|---|---|---|
+| 1 | Abra http://localhost:8787, digite um nick e um código **errado** | "Código do servidor incorreto…", o campo de código fica vazio e com o foco. Você continua na entrada. |
+| 2 | Digite o código **certo** | Entra no lobby. |
+| 3 | Recarregue a página | O campo de código já vem preenchido. |
+| 4 | Abra `http://localhost:8787/#/sala/2` numa janela anônima | Pede nick **e** código ("Você vai entrar direto na Sala 2"). Com o código certo, cai direto na Sala 2. |
+| 5 | Erre o código 5 vezes seguidas | Na 5ª: "Muitas tentativas…" e a conexão é encerrada. |
+
+### Produção (depois do deploy)
+Use a URL `https://pragas-telas.<subdominio>.workers.dev` que o deploy mostrar.
+
+| # | Faça | Esperado |
+|---|---|---|
+| 1 | Abra a URL | Cadeado na barra de endereço (HTTPS), tela de entrada com a logo. |
+| 2 | Nick + código **errado** | "Código do servidor incorreto…". Não aparece no lobby de ninguém. |
+| 3 | Código **ausente** (campo vazio) | Mesma recusa. |
+| 4 | Código **certo** | Entra no lobby. Em F12 → Rede → WS, a conexão `wss://…/ws` aparece com status 101. |
+| 5 | **Dois dispositivos em redes diferentes**: o PC no Wi-Fi de casa e o celular no 4G (Wi-Fi desligado), ou o PC de outra pessoa | Os dois entram com o código e se veem no lobby e na mesma sala. |
+| 6 | No dispositivo 1 (Chrome/Edge do PC), compartilhe uma aba com som; no 2, clique **Assistir** | Funciona em muitas redes. **Pode dar "Falhou"**: só com STUN, algumas redes (4G, redes de empresa) não conectam. O TURN da etapa 8 resolve. Anote o resultado. |
+| 7 | Deixe o celular no lobby e feche a aba do PC | O PC some na hora do lobby do celular. |
+
+### Automatizado (etapa 6)
+- `tests/senha.test.ts`:
+  - código certo, errado, ausente e tentativas excedidas;
+  - comparação em tempo constante, que não sai mais cedo quando os tamanhos diferem;
+  - o código é conferido antes do nick, e o servidor fecha a conexão na 5ª tentativa errada;
+  - nunca registra a senha, e o servidor não usa timers;
+  - `secrets.required` no `wrangler.jsonc`;
+  - Origin: aceita o próprio site e recusa outro site, outra porta, outro esquema, `null` e Origin ausente;
+  - o Worker checa a Origin antes de acordar o DO.
+- Com o dev rodando:
+  - `node scripts/testar-senha.mjs`: modo aberto, mais Origin;
+  - `npx wrangler dev --var SENHA_SERVIDOR:<valor-de-teste>` e depois
+    `node scripts/testar-senha.mjs <valor-de-teste>`: código certo, ausente, errar e acertar, 5 erros
+    com a conexão fechada (código 1008), e a senha nunca aparece nas mensagens.
+  - Os scripts antigos (`testar-hello`, `testar-presenca`, `testar-salas`) mandam Origin e usam
+    `CODIGO_TESTE` do ambiente quando o servidor tem senha.
+- Use sempre um valor **de teste** no `--var`, nunca a senha real.

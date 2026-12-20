@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { definirCompartilhando, entrarNaSala, escolherNick, montarLobby, novaSessao, ocupacao, sairDaSala, type Sessao } from '../src/servidor/presenca';
 
-const s = (id: string, nick: string | null, sala: Sessao['sala'] = null, ao_vivo = false, audio = false): Sessao => ({ id, nick, sala, ao_vivo, audio, assistindo: [] });
+const s = (id: string, nick: string | null, sala: Sessao['sala'] = null, ao_vivo = false, audio = false): Sessao => ({ id, nick, sala, ao_vivo, audio, assistindo: [], tentativas: 0 });
 
 describe('montarLobby', () => {
 	it('sempre devolve as 4 salas, mesmo vazias', () => {

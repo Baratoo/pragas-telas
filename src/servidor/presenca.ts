@@ -21,10 +21,12 @@ export type Sessao = {
 	audio: boolean;
 	/** ids de quem esta sessão está assistindo (máx. 5: os outros da sala) */
 	assistindo: string[];
+	/** códigos do servidor errados nesta conexão (ver senha.ts) */
+	tentativas: number;
 };
 
 export function novaSessao(id: string): Sessao {
-	return { id, nick: null, sala: null, ao_vivo: false, audio: false, assistindo: [] };
+	return { id, nick: null, sala: null, ao_vivo: false, audio: false, assistindo: [], tentativas: 0 };
 }
 
 /** Outra sessão identificada na MESMA sala que `eu` (e diferente de mim), ou null. */

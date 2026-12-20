@@ -10,7 +10,7 @@ import { TransporteP2P, type ConexaoPar } from './rtc/p2p';
 import type { Transporte } from './rtc/transporte';
 import { nomeDaSala, rotaDaSala, salaDaRota } from './rotas';
 import { avisar } from './ui/aviso';
-import { criarTelaEntrada } from './ui/telaEntrada';
+import { criarTelaEntrada, salvarCodigo } from './ui/telaEntrada';
 import { criarTelaLobby } from './ui/telaLobby';
 import { criarTelaSala } from './ui/telaSala';
 import { TEXTO_CAPTURA, TEXTO_CONEXAO_CAIU, TEXTO_ERRO, TEXTO_SEM_CONEXAO } from './ui/textos';
@@ -25,16 +25,23 @@ let pendente: IdSala | null = null;
 
 // ---------- telas ----------
 
+/** Código mandado no último hello; vira o "lembrado" só se o servidor aceitar. */
+let codigoTentado = '';
+
 const entrada = criarTelaEntrada(async (nick, codigo) => {
 	entrada.ocupado(true);
 	entrada.status('');
-	try {
-		await conexao.conectar();
-	} catch {
-		entrada.ocupado(false);
-		entrada.status(TEXTO_SEM_CONEXAO, true);
-		return;
+	// Código errado não fecha a conexão (até 5 tentativas): manda outro hello pela mesma.
+	if (!conexao.aberta) {
+		try {
+			await conexao.conectar();
+		} catch {
+			entrada.ocupado(false);
+			entrada.status(TEXTO_SEM_CONEXAO, true);
+			return;
+		}
 	}
+	codigoTentado = codigo;
 	conexao.enviar(codigo ? { tipo: 'hello', nick, codigo } : { tipo: 'hello', nick });
 });
 
@@ -217,6 +224,7 @@ conexao.aoReceber((msg) => {
 	switch (msg.tipo) {
 		case 'bem_vindo': {
 			meuId = msg.id;
+			salvarCodigo(codigoTentado);
 			// Link direto: entra na sala do hash assim que for aceito.
 			const doLink = salaDaRota(location.hash);
 			if (doLink) pedirSala(doLink);
@@ -236,7 +244,12 @@ conexao.aoReceber((msg) => {
 			if (!meuId) {
 				entrada.status(texto, true);
 				entrada.ocupado(false);
-				conexao.fechar();
+				if (msg.codigo === 'senha_incorreta') {
+					entrada.codigoRecusado(); // conexão segue aberta para a próxima tentativa
+				} else {
+					if (msg.codigo === 'tentativas_excedidas') entrada.codigoRecusado();
+					conexao.fechar();
+				}
 				break;
 			}
 			if (msg.codigo === 'sala_cheia' || msg.codigo === 'sala_inexistente') {

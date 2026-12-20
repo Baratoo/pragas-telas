@@ -3,6 +3,7 @@ import { NICK_MAX, normalizarNick } from '../../compartilhado/protocolo';
 import { el } from './dom';
 
 const CHAVE_NICK = 'pragas-telas:nick';
+const CHAVE_CODIGO = 'pragas-telas:codigo';
 
 export type TelaEntrada = {
 	raiz: HTMLElement;
@@ -11,23 +12,31 @@ export type TelaEntrada = {
 	ocupado(sim: boolean): void;
 	/** Mostra para qual sala o link direto vai levar (ou esconde, com null). */
 	destino(nomeSala: string | null): void;
+	/** O servidor recusou o código: esquece o salvo, limpa o campo e põe o foco nele. */
+	codigoRecusado(): void;
 };
 
-export function lerNickSalvo(): string {
+function ler(chave: string): string {
 	try {
-		return localStorage.getItem(CHAVE_NICK) ?? '';
+		return localStorage.getItem(chave) ?? '';
 	} catch {
 		return '';
 	}
 }
 
-function salvarNick(nick: string): void {
+function gravar(chave: string, valor: string): void {
 	try {
-		localStorage.setItem(CHAVE_NICK, nick);
+		if (valor) localStorage.setItem(chave, valor);
+		else localStorage.removeItem(chave);
 	} catch {
 		// Navegação privada sem storage: segue sem salvar.
 	}
 }
+
+export const lerNickSalvo = (): string => ler(CHAVE_NICK);
+
+/** Lembra o código no navegador. Chamado só depois que o servidor aceitou (bem_vindo). */
+export const salvarCodigo = (codigo: string): void => gravar(CHAVE_CODIGO, codigo);
 
 export function criarTelaEntrada(aoEntrar: (nick: string, codigo: string) => void): TelaEntrada {
 	const inputNick = el('input', {
@@ -46,6 +55,7 @@ export function criarTelaEntrada(aoEntrar: (nick: string, codigo: string) => voi
 		autocomplete: 'off',
 		placeholder: 'Deixe vazio se não houver',
 	});
+	inputCodigo.value = ler(CHAVE_CODIGO);
 
 	const botao = el('button', { type: 'submit', class: 'botao botao-primario' }, 'Entrar');
 	const status = el('p', { class: 'status', role: 'status', 'aria-live': 'polite' });
@@ -67,7 +77,7 @@ export function criarTelaEntrada(aoEntrar: (nick: string, codigo: string) => voi
 			inputNick.focus();
 			return;
 		}
-		salvarNick(nick);
+		gravar(CHAVE_NICK, nick);
 		aoEntrar(nick, inputCodigo.value);
 	});
 
@@ -98,6 +108,11 @@ export function criarTelaEntrada(aoEntrar: (nick: string, codigo: string) => voi
 		ocupado(sim) {
 			botao.disabled = sim;
 			botao.textContent = sim ? 'Conectando…' : 'Entrar';
+		},
+		codigoRecusado() {
+			gravar(CHAVE_CODIGO, '');
+			inputCodigo.value = '';
+			inputCodigo.focus();
 		},
 	};
 

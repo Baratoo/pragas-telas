@@ -40,9 +40,24 @@ que é a fonte única da verdade e precisa espelhar este documento.
 `pedido_assistir` e `fim_assistir` foram aprovados em 2026-12-19. Eles existem para que
 o servidor nunca precise montar nem interpretar o conteúdo de `sinal`.
 
+## Senha do servidor e Origin (etapa 6)
+- **Origin.** O Worker só aceita o handshake de `/ws` se o cabeçalho `Origin` for exatamente a
+  origem do próprio site (mesmo esquema, host e porta). Se faltar ou for outra, a resposta é
+  **HTTP 403**, antes de acordar o Durable Object (RFC 6455, seção 10.2).
+- **Senha configurada (`SENHA_SERVIDOR`).** O `hello` precisa trazer `codigo` igual à senha.
+  - O código é conferido **antes** do nick, com comparação em tempo constante.
+  - Código errado ou ausente gera `erro {codigo: "senha_incorreta"}` e soma uma tentativa no
+    attachment da conexão, sem timers.
+  - Na 5ª tentativa errada, o servidor responde `erro {codigo: "tentativas_excedidas"}` e fecha a conexão.
+  - Quem não passou pela senha não aparece no `lobby` e só pode mandar `hello`.
+- **Sem senha configurada (dev).** Qualquer `hello` é aceito, e o servidor avisa uma vez no console
+  que está aberto. O deploy exige o secret (`secrets.required` no `wrangler.jsonc`).
+- **Mudança aprovada em 2026-12-19.** `codigo_invalido` virou `senha_incorreta` (o nome que o
+  usuário pediu), e entrou `tentativas_excedidas`.
+
 ## Link direto da sala (só no cliente)
 `#/sala/1` a `#/sala/4` na URL. Quem abre o link digita o nick e, depois do `bem_vindo`,
-o cliente envia `entrar` para essa sala. O hash acompanha a sala atual, e voltar/avançar
+o cliente envia `entrar` para essa sala. A mesma tela de entrada pede o código do servidor. O hash acompanha a sala atual, e voltar/avançar
 do navegador troca de sala. Não há mensagem nova no protocolo.
 
 ## Segurança dos nicks
@@ -57,7 +72,8 @@ O nick é texto digitado por outras pessoas. A UI **sempre** exibe nicks com `te
 | `mensagem_invalida` | JSON inválido, tipo desconhecido ou campos errados. |
 | `nao_identificado` | Mensagem antes do `hello`. |
 | `nick_invalido` | Nick vazio, longo demais ou com caracteres de controle. |
-| `codigo_invalido` | Senha do servidor errada ou ausente. A conexão é fechada em seguida. |
+| `senha_incorreta` | Senha do servidor errada ou ausente. A conexão **continua aberta** para outra tentativa (outro `hello`). |
+| `tentativas_excedidas` | 5ª tentativa errada na mesma conexão. O servidor fecha a conexão em seguida (código WebSocket 1008). |
 | `sala_inexistente` | `sala` fora de `sala-1..sala-4`. |
 | `sala_cheia` | A sala já tem 6 pessoas. |
 | `fora_da_sala` | Ação que exige estar numa sala. |

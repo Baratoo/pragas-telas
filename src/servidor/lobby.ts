@@ -16,10 +16,14 @@ import {
 	sairDaSala,
 	type Sessao,
 } from './presenca';
+import { verificarCodigo } from './senha';
 
 type Par = { ws: WebSocket; s: Sessao };
 
 export class Lobby extends DurableObject<Env> {
+	/** Já avisou no console que o servidor está sem senha (uma vez por vez que o objeto acorda). */
+	private avisouSemSenha = false;
+
 	async fetch(request: Request): Promise<Response> {
 		if (request.headers.get('Upgrade') !== 'websocket') {
 			return new Response('Esperado Upgrade: websocket', { status: 426 });
@@ -46,7 +50,15 @@ export class Lobby extends DurableObject<Env> {
 					this.enviar(ws, montarLobby(this.sessoes()));
 					return;
 				}
-				// Senha do servidor: etapa 6.
+				// Senha do servidor ANTES de olhar o nick.
+				const veredito = verificarCodigo(sessao, msg.codigo, this.env.SENHA_SERVIDOR);
+				if (veredito === 'aberto') this.avisarSemSenha();
+				else if (veredito !== 'ok') {
+					ws.serializeAttachment(sessao); // guarda o contador de tentativas
+					this.erro(ws, veredito);
+					if (veredito === 'tentativas_excedidas') ws.close(1008, 'tentativas_excedidas');
+					return;
+				}
 				const nick = escolherNick(msg.nick, sessao, this.sessoes());
 				if (!nick) return this.erro(ws, 'nick_invalido');
 				sessao.nick = nick;
@@ -155,9 +167,18 @@ export class Lobby extends DurableObject<Env> {
 		}
 	}
 
+	private avisarSemSenha(): void {
+		if (this.avisouSemSenha) return;
+		this.avisouSemSenha = true;
+		console.warn('[pragas-telas] SENHA_SERVIDOR não definida: servidor ABERTO, sem código. Só use assim em desenvolvimento.');
+	}
+
 	private sessao(ws: WebSocket): Sessao | null {
 		const s = (ws.deserializeAttachment() as Sessao | null) ?? null;
-		if (s && !Array.isArray(s.assistindo)) s.assistindo = []; // attachment de versão anterior
+		if (!s) return null;
+		// Attachments de versões anteriores.
+		if (!Array.isArray(s.assistindo)) s.assistindo = [];
+		if (typeof s.tentativas !== 'number') s.tentativas = 0;
 		return s;
 	}
 

@@ -1,0 +1,102 @@
+# Senha do servidor e deploy: Pragas Telas
+
+Tudo aqui foi conferido na documentação da Cloudflare em 2026-12-19:
+[Secrets](https://developers.cloudflare.com/workers/configuration/secrets/),
+[comandos do Wrangler](https://developers.cloudflare.com/workers/wrangler/commands/workers/) e
+[workers.dev](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/).
+
+**Quem faz o quê.** Login, senha e qualquer coisa que peça um valor secreto são feitos **por você**,
+no seu terminal. O Claude nunca vê a senha, nunca lê o `.dev.vars` e só roda o deploy depois de
+você escrever "pode fazer o deploy".
+
+## Como a senha funciona
+- O valor fica no secret `SENHA_SERVIDOR`. Ele nunca vai para o código, para o git nem para o navegador.
+- O `wrangler.jsonc` declara `"secrets": { "required": ["SENHA_SERVIDOR"] }`. Por isso:
+  - **`wrangler deploy` falha** se o secret não existir no Worker. O site nunca sobe aberto por engano.
+  - **`wrangler dev` só avisa** ("Missing required secrets"). O app roda aberto e o servidor avisa
+    no console que está sem senha.
+- Quem entra digita o código na tela de entrada, junto com o nick. O navegador lembra o código
+  depois que o servidor o aceita.
+- Código errado: aparece "Código do servidor incorreto" e dá para tentar de novo na mesma
+  conexão. Na **5ª** tentativa errada, o servidor responde `tentativas_excedidas` e fecha a conexão.
+- A comparação é em tempo constante (`crypto.subtle.timingSafeEqual`, como no exemplo oficial
+  da Cloudflare contra ataques de tempo).
+- O WebSocket só aceita o próprio site: se o cabeçalho `Origin` for outro, a resposta é 403.
+
+## 1. Senha no seu computador (dev): `.dev.vars`
+Opcional. Sem ele, o dev roda aberto. Com ele, você testa a tela de código localmente.
+
+No PowerShell, na pasta do projeto:
+```powershell
+notepad D:\pragas-telas\.dev.vars
+```
+O Bloco de Notas pergunta se quer criar o arquivo: **Sim**. Escreva uma única linha, trocando
+o valor pelo código que quiser usar no dev:
+```
+SENHA_SERVIDOR="troque-por-um-codigo-de-teste"
+```
+Salve com **Codificação: UTF-8** e feche. O arquivo já está no `.gitignore`.
+
+- Prefira o Bloco de Notas a `Set-Content` ou `Out-File`. Esses comandos deixam a senha no
+  histórico do PowerShell, e no PowerShell 5.1 o `Out-File` grava um BOM que pode estragar a
+  primeira linha.
+- Use `.dev.vars` **ou** `.env`, não os dois (regra da Cloudflare).
+- Depois disso, `npm run dev` já pede o código. Para voltar ao modo aberto, apague o arquivo.
+
+## 2. Senha em produção: `wrangler secret put`
+Faça isto **antes** do primeiro deploy (sem o secret o deploy falha, de propósito).
+
+```powershell
+npx wrangler login
+```
+Abre o navegador para você autorizar o Wrangler na sua conta Cloudflare.
+
+```powershell
+npx wrangler whoami
+```
+Confere em qual conta você está.
+
+```powershell
+npx wrangler secret put SENHA_SERVIDOR
+```
+- Se o Worker `pragas-telas` ainda não existir, o Wrangler pergunta *"There doesn't seem to be a
+  Worker called "pragas-telas". Do you want to create a new Worker with that name and add secrets
+  to it?"*. Responda **Y**. Isso cria o Worker, ainda vazio, só para guardar o secret.
+- Depois ele pede o valor. **Digite a senha ali, no prompt, e não na linha de comando.**
+- `secret put` publica uma nova versão do Worker na hora. Para trocar a senha depois, rode o
+  mesmo comando de novo. Como isso republica o Worker, quem estiver conectado pode cair e vai
+  precisar entrar de novo, já com o código novo.
+- Passe o código para a galera **por fora** (no grupo/call). Nunca no git.
+
+## 3. Deploy de teste
+Só depois do seu "pode fazer o deploy", o Claude roda:
+```powershell
+npm run deploy
+```
+Isso faz `vite build` (gera `dist/`) e depois `wrangler deploy`. O Worker sobe com o nome
+`pragas-telas`, junto com os arquivos do front, o Durable Object `Lobby` (migração `v1`, backend
+SQLite, permitido no plano gratuito) e o observability ligado.
+
+- **Endereço:** `https://pragas-telas.<seu-subdominio>.workers.dev`, com HTTPS da Cloudflare.
+- **Subdomínio:** se a conta ainda não tiver um subdomínio `workers.dev`, o Wrangler pode pedir para
+  registrar um. Nesse caso o Claude para e você responde no seu terminal.
+- **Custo:** dentro do plano gratuito (limites em docs/DECISOES.md). Ainda não há TURN, então
+  não há custo de tráfego.
+
+### Verificação depois do deploy
+1. A URL abre com o cadeado (HTTPS).
+2. O WebSocket conecta: código certo entra no lobby; código errado mostra "Código do servidor incorreto".
+3. Um WebSocket aberto de outra origem recebe 403.
+4. Roteiro completo: docs/TESTES.md, seção "Etapa 6".
+
+## 4. Como desfazer
+Escolha conforme o caso:
+
+| Quero… | Comando (no seu terminal) | Efeito |
+|---|---|---|
+| Voltar para a versão anterior | `npx wrangler rollback` | Cria na hora um deploy com a versão anterior à última. Para uma versão específica: `npx wrangler versions list` e `npx wrangler rollback <ID-da-versão>`. |
+| Tirar o site do ar, mas manter o Worker | Em `wrangler.jsonc`, `"workers_dev": false`, e `npm run deploy` de novo | O endereço `*.workers.dev` para de responder. Pelo painel também dá (Workers & Pages → pragas-telas → Settings → Domains & Routes → Disable), mas o próximo deploy religa se o `wrangler.jsonc` não mudar. |
+| Apagar tudo | `npx wrangler delete pragas-telas` | Apaga o Worker e os recursos ligados a ele (Durable Object, secrets). Use `--dry-run` antes para ver o que seria apagado. |
+| Trocar só a senha | `npx wrangler secret put SENHA_SERVIDOR` | Novo valor, nova versão publicada na hora. |
+
+Não há dados para perder: o app não guarda nada além de quem está conectado agora.

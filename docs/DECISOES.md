@@ -113,15 +113,25 @@ Confira de novo antes de mudanças grandes, porque os planos mudam.
 ## 6c. Qualidade, grade e eco (etapa 7, 2026-12-19)
 - **Perfis, por espectador** (em mesh, quem compartilha manda uma cópia para cada um, até 5):
 
-  | Perfil | `contentHint` | Altura máx. | fps máx. | Bitrate | Sob aperto |
+  | Perfil | `contentHint` | Resolução | fps máx. | Teto de bitrate | Sob aperto |
   |---|---|---|---|---|---|
-  | Texto | `detail` | 1080 | 15 | 1,5 Mbps | mantém a resolução |
-  | Jogo | `motion` | 720 | 30 | 2,5 Mbps | mantém o fps |
+  | Texto | `detail` | a da captura (4K → 1440p) | 15 | 3 Mbps | mantém a resolução |
+  | Jogo | `motion` | a da captura (4K → 1440p) | 30 | 5 Mbps | mantém a resolução |
+
+  - **Regressão corrigida em 2026-12-19.** A primeira versão (Jogo: `motion`, `maintain-framerate`,
+    720p; Texto: teto de 1,5 Mbps) deixou a imagem borrada.
+    - Medido no Edge, 1080p em movimento: o Jogo enviava 320×180 e chegava a 853×480 em 15 s,
+      porque com `motion` o navegador troca resolução por fps enquanto a estimativa de banda sobe.
+    - O Texto ficava preso em 1,5 Mbps.
+    - Agora os dois modos mantêm a resolução e só diferem em fps, teto e dica de codificação.
+    - `tests/etapa7.test.ts` impede a volta disso.
+  - **Diagnóstico.** No console (nível Verbose), `[qualidade]` mostra os `getParameters()` aceitos pelo navegador.
 
   - Aplicados com `RTCRtpSender.setParameters` (`maxBitrate`, `maxFramerate`,
     `scaleResolutionDownBy`, `degradationPreference`), logo depois de `getParameters`, como pede a MDN.
   - Aplicados ao criar a oferta, de novo ao conectar e na hora em que a qualidade muda.
-  - Com 5 espectadores no Jogo, o pior caso fica em cerca de 12,5 Mbps de upload.
+  - Os tetos são máximos: cada conexão se ajusta à banda real. Com upload apertado e muitos
+    espectadores, cai o fps, não a nitidez.
   - O padrão é **Jogo**, e a escolha fica lembrada no navegador.
 - **Grade:** mostra só quem transmite (eu primeiro, enquanto compartilho). Quem só está na
   sala aparece na lista "Na sala". Os cartões são reaproveitados enquanto nada visível muda:

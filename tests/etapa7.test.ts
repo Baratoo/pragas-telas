@@ -26,37 +26,30 @@ function emissor(kind: 'video' | 'audio', encodings: RTCRtpEncodingParameters[] 
 }
 
 describe('perfis de qualidade', () => {
-	it('"texto" = detail, nitidez; "jogo" = motion, fluidez', () => {
+	it('"texto" = detail, 15 fps; "jogo" = motion, 30 fps', () => {
 		expect(PERFIS.texto.contentHint).toBe('detail');
 		expect(PERFIS.jogo.contentHint).toBe('motion');
-		expect(PERFIS.texto.alturaMax).toBeGreaterThan(PERFIS.jogo.alturaMax);
 		expect(PERFIS.jogo.maxFramerate).toBeGreaterThan(PERFIS.texto.maxFramerate);
-		expect(PERFIS.texto.degradationPreference).toBe('maintain-resolution');
-		expect(PERFIS.jogo.degradationPreference).toBe('maintain-framerate');
+		expect(PERFIS.jogo.maxBitrate).toBeGreaterThan(PERFIS.texto.maxBitrate);
 	});
 
-	it('limites sensatos por espectador: até 5 cópias cabem em ~12 Mbps de upload', () => {
-		for (const p of Object.values(PERFIS)) {
-			expect(p.maxBitrate * 5).toBeLessThanOrEqual(12_500_000);
-			expect(p.maxFramerate).toBeLessThanOrEqual(30);
-			expect(p.alturaMax).toBeLessThanOrEqual(1080);
-		}
+	it('limites sensatos por espectador: fps até 30', () => {
+		for (const p of Object.values(PERFIS)) expect(p.maxFramerate).toBeLessThanOrEqual(30);
 	});
 
-	it('fatorReducao: nunca menor que 1; reduz telas maiores que o limite', () => {
-		expect(fatorReducao(undefined, 720)).toBe(1);
-		expect(fatorReducao(480, 720)).toBe(1);
-		expect(fatorReducao(1080, 720)).toBe(1.5);
-		expect(fatorReducao(1440, 720)).toBe(2);
-		expect(fatorReducao(2160, 1080)).toBe(2);
+	it('fatorReducao: nunca menor que 1; só reduz telas maiores que o limite', () => {
+		expect(fatorReducao(undefined, 1440)).toBe(1);
+		expect(fatorReducao(1080, 1440)).toBe(1);
+		expect(fatorReducao(1440, 1440)).toBe(1);
+		expect(fatorReducao(2160, 1440)).toBe(1.5);
 	});
 
 	it('aplicarNoEmissor: getParameters → altera → setParameters (mesma transação), só no vídeo', async () => {
 		const v = emissor('video');
-		expect(await aplicarNoEmissor(v, PERFIS.jogo, 1440)).toBe(true);
+		expect(await aplicarNoEmissor(v, PERFIS.jogo, 2160)).toBe(true);
 		const p = v.aplicados[0] as RTCRtpSendParameters & { degradationPreference?: string };
-		expect(p.encodings[0]).toMatchObject({ maxBitrate: 2_500_000, maxFramerate: 30, scaleResolutionDownBy: 2 });
-		expect(p.degradationPreference).toBe('maintain-framerate');
+		expect(p.encodings[0]).toMatchObject({ maxBitrate: 5_000_000, maxFramerate: 30, scaleResolutionDownBy: 1.5 });
+		expect(p.degradationPreference).toBe('maintain-resolution');
 
 		const a = emissor('audio');
 		expect(await aplicarNoEmissor(a, PERFIS.jogo, 1440)).toBe(false);
@@ -107,7 +100,7 @@ describe('transporte aplica a qualidade', () => {
 		t.receber({ tipo: 'pedido_assistir', de: 'C' });
 		await new Promise((r) => setTimeout(r, 0));
 		for (const pc of pcs) {
-			expect(pc.emissores[0].aplicados.at(-1)?.encodings[0]).toMatchObject({ maxBitrate: 1_500_000, maxFramerate: 15, scaleResolutionDownBy: 1 });
+			expect(pc.emissores[0].aplicados.at(-1)?.encodings[0]).toMatchObject({ maxBitrate: 3_000_000, maxFramerate: 15, scaleResolutionDownBy: 1 });
 			expect(pc.emissores[1].aplicados).toHaveLength(0);
 		}
 
@@ -115,7 +108,38 @@ describe('transporte aplica a qualidade', () => {
 		await new Promise((r) => setTimeout(r, 0));
 		expect(video.contentHint).toBe('motion');
 		expect(t.qualidadeAtual()).toBe('jogo');
-		for (const pc of pcs) expect(pc.emissores[0].aplicados.at(-1)?.encodings[0]).toMatchObject({ maxBitrate: 2_500_000, maxFramerate: 30, scaleResolutionDownBy: 1.5 });
+		// Tela de 1080p no Jogo: vai em 1080p (a etapa 7 reduzia para 720p).
+		for (const pc of pcs) expect(pc.emissores[0].aplicados.at(-1)?.encodings[0]).toMatchObject({ maxBitrate: 5_000_000, maxFramerate: 30, scaleResolutionDownBy: 1 });
+	});
+});
+
+describe('regressão de nitidez (etapa 7 → borrado): nunca de novo', () => {
+	it('bitrates em MILHÕES de bits por segundo (não kbps), com teto razoável', () => {
+		for (const p of Object.values(PERFIS)) {
+			expect(p.maxBitrate).toBeGreaterThanOrEqual(2_500_000); // pelo menos o que a etapa 5, sem teto, usava em 1080p
+			expect(p.maxBitrate).toBeLessThanOrEqual(10_000_000);
+		}
+	});
+
+	it('nenhum modo troca resolução por fps (com "motion" isso mandava 320x180)', () => {
+		for (const p of Object.values(PERFIS)) expect(p.degradationPreference).toBe('maintain-resolution');
+	});
+
+	it('a resolução enviada nunca fica abaixo da captura até 1440p, nem abaixo de 1440p em telas maiores', () => {
+		for (const p of Object.values(PERFIS)) {
+			expect(p.alturaMax).toBeGreaterThanOrEqual(1440);
+			for (const altura of [480, 720, 900, 1080, 1200, 1440, 1600, 2160, 2880]) {
+				const enviada = altura / fatorReducao(altura, p.alturaMax);
+				expect(enviada).toBeGreaterThanOrEqual(Math.min(altura, p.alturaMax) - 1);
+			}
+		}
+	});
+
+	it('nada de restringir a captura: sem applyConstraints nem width/height/frameRate no getDisplayMedia', () => {
+		const captura = ler('src/cliente/captura.ts');
+		const rede = ler('src/cliente/rtc/p2p.ts') + ler('src/cliente/rtc/qualidade.ts');
+		expect(captura + rede).not.toMatch(/applyConstraints\s*\(/);
+		expect(captura).not.toMatch(/\b(width|height|frameRate)\s*:/);
 	});
 });
 

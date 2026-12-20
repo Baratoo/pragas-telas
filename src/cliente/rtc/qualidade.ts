@@ -1,28 +1,33 @@
 // Qualidade da transmissão escolhida por quem compartilha: "texto" (nitidez) ou "jogo" (fluidez).
 // - contentHint na faixa de vídeo (MDN: "detail" = detalhes importam; "motion" = movimento importa).
-// - Limites POR ESPECTADOR em cada RTCRtpSender (setParameters): bitrate, fps e resolução.
-//   Em mesh, quem compartilha envia uma cópia para cada espectador (até 5), então os limites
-//   ficam modestos para caber no upload de uma internet doméstica.
+// - Limites POR ESPECTADOR em cada RTCRtpSender (setParameters): teto de bitrate e de fps.
+//   A resolução é a da captura (só 4K é reduzida para 1440p). Em mesh, quem compartilha envia
+//   uma cópia para cada espectador; os tetos são máximos, e cada conexão se ajusta à banda real.
 // Sem dependência direta do navegador: testável com objetos simulados.
 
 export type Qualidade = 'texto' | 'jogo';
 
 export type Perfil = {
 	contentHint: 'detail' | 'motion';
-	/** bits por segundo, por espectador */
+	/** TETO em bits por segundo (não kbps), por espectador; a estimativa de banda decide abaixo disso */
 	maxBitrate: number;
 	maxFramerate: number;
-	/** altura máxima enviada (a largura acompanha a proporção da tela) */
+	/** só telas MAIORES que isto são reduzidas (4K → 1440p); até 1440p vai na resolução da captura */
 	alturaMax: number;
-	/** o que sacrificar quando a rede aperta */
-	degradationPreference: 'maintain-resolution' | 'maintain-framerate';
+	/** o que sacrificar quando a rede aperta: sempre o fps, nunca a resolução */
+	degradationPreference: 'maintain-resolution';
 };
 
+// Regressão da etapa 7 (medida no Edge, 1080p em movimento): "motion" com
+// maintain-framerate e redução para 720p começava em 320x180 e chegava a 853x480 em 15 s,
+// porque o navegador trocava resolução por fps enquanto a estimativa de banda subia. E o
+// teto de 1,5 Mbps no Texto ficava abaixo do que a etapa 5, sem teto, usava. Por isso agora:
+// resolução da captura nos dois modos (maintain-resolution) e tetos de alguns Mbps.
 export const PERFIS: Record<Qualidade, Perfil> = {
-	// Texto, código, planilha: resolução alta e poucos quadros; sob aperto, perde fps, não nitidez.
-	texto: { contentHint: 'detail', maxBitrate: 1_500_000, maxFramerate: 15, alturaMax: 1080, degradationPreference: 'maintain-resolution' },
-	// Jogo, vídeo: 30 fps em até 720p; sob aperto, perde resolução, não fluidez.
-	jogo: { contentHint: 'motion', maxBitrate: 2_500_000, maxFramerate: 30, alturaMax: 720, degradationPreference: 'maintain-framerate' },
+	// Texto, código, planilha: 15 fps, nitidez máxima.
+	texto: { contentHint: 'detail', maxBitrate: 3_000_000, maxFramerate: 15, alturaMax: 1440, degradationPreference: 'maintain-resolution' },
+	// Jogo, vídeo: 30 fps com mais banda; "motion" ajusta o codificador para movimento.
+	jogo: { contentHint: 'motion', maxBitrate: 5_000_000, maxFramerate: 30, alturaMax: 1440, degradationPreference: 'maintain-resolution' },
 };
 
 export const QUALIDADE_PADRAO: Qualidade = 'jogo';

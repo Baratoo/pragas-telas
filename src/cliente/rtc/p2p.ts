@@ -119,7 +119,15 @@ export class TransporteP2P implements Transporte {
 	private aplicarQualidade(pc: ConexaoPar): void {
 		const faixa = this.faixaVideo() as (MediaStreamTrack & { getSettings?: () => MediaTrackSettings }) | undefined;
 		const altura = faixa?.getSettings?.().height;
-		for (const emissor of pc.getSenders()) void aplicarNoEmissor(emissor, PERFIS[this.qualidade], altura);
+		const qualidade = this.qualidade;
+		for (const emissor of pc.getSenders()) {
+			void aplicarNoEmissor(emissor, PERFIS[qualidade], altura).then((ok) => {
+				// Diagnóstico (F12 → Console, nível Verbose): os parâmetros que o navegador aceitou de fato.
+				if (!ok || typeof window === 'undefined') return;
+				const p = emissor.getParameters() as RTCRtpSendParameters & { degradationPreference?: string };
+				console.debug('[qualidade]', qualidade, { ...p.encodings[0], degradationPreference: p.degradationPreference, captura: altura });
+			});
+		}
 	}
 
 	espectadores(): string[] {

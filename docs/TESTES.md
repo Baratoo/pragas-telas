@@ -125,7 +125,7 @@ Duas janelas, A e B, na mesma sala (de preferência dois computadores, para ouvi
 | 3 | Em B: arraste o **volume**, clique **Silenciar** e depois **Ativar som** | O volume muda; Silenciar corta o som; Ativar som volta no mesmo volume. |
 | 4 | Em B: **clique no vídeo** e depois aperte **Esc** | O vídeo ocupa a largura toda; o Esc volta. |
 | 5 | Em B: **Tela cheia** e depois **Esc** | Tela cheia com a barra de som embaixo; o Esc sai. Se alguém entrar na sala nesse meio-tempo, a tela cheia continua. |
-| 6 | Em A: troque **Texto ↔ Jogo** enquanto B assiste | Texto fica mais nítido (letras) e Jogo mais fluido. Em `edge://webrtc-internals` (A), o fps enviado fica perto de 15 no Texto e de 30 no Jogo. |
+| 6 | Em A: troque **Texto ↔ Jogo** enquanto B assiste | **Nítido nos dois.** Em `edge://webrtc-internals` (A), `frameWidth`×`frameHeight` igual à tela capturada; o fps fica perto de 15 no Texto e de 30 no Jogo. No Console de A (nível Verbose), `[qualidade]` mostra os parâmetros aplicados. |
 | 7 | B também compartilha | Os dois cartões aparecem lado a lado; o de B (o seu) vem primeiro e **sem som**. |
 | 8 | B compartilha a **tela inteira com áudio** enquanto assiste A | O vídeo de A fica **mudo** em B, com "Clique para ativar o som" e o aviso "Você está compartilhando a tela inteira com áudio…". A faixa do topo cita a voz da call e o som das transmissões. |
 | 9 | Abra o endereço com `http://` (em produção) | Troca sozinho para `https://`. |

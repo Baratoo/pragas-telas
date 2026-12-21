@@ -1,7 +1,7 @@
 // Declarações COM do WASAPI usadas pelo protótipo. A ORDEM dos métodos é a da vtable: não mudar.
 using System.Runtime.InteropServices;
 
-namespace PrototipoAudio;
+namespace PragasAuxiliar;
 
 /// <summary>Falha de uma chamada do Windows, com a etapa e o HRESULT.</summary>
 sealed class FalhaApi(string etapa, int hr) : Exception($"{etapa}: HRESULT 0x{hr:X8}")

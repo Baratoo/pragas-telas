@@ -13,12 +13,12 @@ diferentes, as duas na **Sala 1**.
 
 | # | Faça | Esperado |
 |---|---|---|
-| 1 | Em A, olhe o topo da sala | Botão roxo "Compartilhar tela" e caixa "Incluir áudio" **marcada**. |
+| 1 | Em A, olhe o topo da sala | Botão roxo "Compartilhar tela" e seletor **Áudio** com "Do navegador" marcado (com nada lembrado). |
 | 2 | Em A, clique "Compartilhar tela", escolha uma **aba** que esteja tocando vídeo e deixe marcado "Compartilhar áudio da aba" | Aparece a faixa "Você está compartilhando" com o botão vermelho **Parar**. A sua área mostra a aba. **Você não ouve o som duas vezes**: a miniatura é muda e o som da aba continua tocando normal. |
 | 3 | Olhe B (lobby ou sala) | Em tempo real, o nick de A ganha o selo **AO VIVO** roxo-claro **com ícone de som**. |
 | 4 | Em A, clique **Parar** | A faixa some, a área volta ao rato e, em B, o selo AO VIVO some. |
 | 5 | Em A, compartilhe uma **janela** e **desmarque** o áudio no seletor (ou escolha uma janela sem som) | Compartilha. Na faixa: "Sem áudio. Marque 'Compartilhar áudio do sistema' ou escolha uma aba." Em B: AO VIVO **sem** ícone de som. |
-| 6 | Em A, desmarque "Incluir áudio" e compartilhe | O seletor não oferece áudio. Sem aviso. Em B: AO VIVO sem ícone de som. |
+| 6 | Em A, escolha **Áudio: Nenhum** e compartilhe | O seletor não oferece áudio. Sem aviso. Em B: AO VIVO sem ícone de som. |
 | 7 | No **Windows**, em A, compartilhe a **tela inteira** com "Compartilhar áudio do sistema" marcado | Aviso: "Tela inteira inclui o áudio da call (eco). Para compartilhar com som, escolha uma janela ou uma aba." |
 | 8 | Em A, clique "Compartilhar tela" e **cancele** o seletor | Só aparece "Compartilhamento cancelado." em texto discreto, sem alerta. Nada muda em B. |
 | 9 | Compartilhe e clique **"Parar compartilhamento"** na barra do próprio Chrome/Edge | Igual ao Parar: a faixa some, aparece "Você parou de compartilhar." e o selo some em B. |
@@ -31,7 +31,7 @@ diferentes, as duas na **Sala 1**.
 | Navegador | Esperado |
 |---|---|
 | **Opera GX** (Chromium) | Igual ao Chrome: compartilha com áudio, sem bloqueio. |
-| **Firefox** desktop | Botão presente. Caixa "Incluir áudio" desmarcada e desativada, com a nota "Compartilhar com áudio só funciona no Chrome/Edge do computador". Compartilha só vídeo; AO VIVO sem ícone de som. |
+| **Firefox** desktop | Botão presente. Seletor **Áudio** em "Nenhum", com "Do navegador" desativado e a nota "Compartilhar com áudio só funciona no Chrome/Edge do computador". Compartilha só vídeo; AO VIVO sem ícone de som. |
 | **Safari** desktop | Igual ao Firefox (o Safari 13+ compartilha vídeo; áudio não). |
 | **Celular** (Android/iPhone) | Sem botão: "Compartilhar tela exige Chrome ou Edge no computador. Você ainda pode assistir às telas dos outros." O resto da sala funciona. |
 
@@ -152,7 +152,7 @@ Preparação: A numa call do **Discord (o programa)**, com alguém falando, e um
 
 | # | Faça | Esperado |
 |---|---|---|
-| 1 | A: "Compartilhar tela" com "Incluir áudio", escolha a **janela "Filmes e TV"** e ligue o áudio no seletor, se ele oferecer | Compartilha. Sem o aviso de eco. |
+| 1 | A: "Compartilhar tela" com **Áudio: Do navegador**, escolha a **janela "Filmes e TV"** e ligue o áudio no seletor, se ele oferecer | Compartilha. Sem o aviso de eco. |
 | 2 | A: F12 → Console, linha `[audio]` | `superficie: "window"`, `temAudio` e o suporte detectado. |
 | 3 | B: Assistir, com alguém falando na call | B ouve o filme e **não ouve a voz da call**. |
 | 4 | A: compartilhe uma **aba** com som | B ouve só a aba. |
@@ -172,3 +172,60 @@ Anote navegador e versão, e use uma aba. Se o seletor não oferecer áudio para
 
 ### Automatizado
 - `tests/audio-maximo.test.ts`: opções e detecção do áudio, segunda tentativa, preset, codecs, estatísticas e aviso de 5 s.
+
+## Fase 2, etapa 1: auxiliar de áudio (som do PC sem o Discord)
+
+Protocolo e segurança: docs/AUXILIAR.md. Precisa do Windows com o .NET 8 SDK (só nesta etapa;
+a etapa 3 entrega um `.exe` que não exige .NET).
+
+### Preparação
+```powershell
+dotnet build auxiliar -c Release
+npm run dev                                            # outro terminal
+auxiliar/bin/Release/net8.0/pragas-auxiliar.exe --dev  # outro terminal: anote o CÓDIGO que aparece
+```
+Abra http://localhost:8787 no **Edge ou Chrome**. Deixe o Discord (o programa) aberto numa call
+com alguém falando, e um vídeo tocando em outro programa (ex.: Filmes e TV, ou uma aba).
+
+### Local (dev)
+| # | Faça | Esperado |
+|---|---|---|
+| 1 | **Antes** de abrir o auxiliar, entre na sala e olhe o seletor Áudio | "Do navegador" marcado (igual a antes). Nenhum painel do auxiliar. **Fallback:** compartilhe e pare; tudo igual a antes. |
+| 2 | Clique em **Auxiliar (sem Discord)** | Aparece o painel: "Abra o auxiliar no PC e digite o código…" e o campo do código. |
+| 3 | Digite o código **errado** e clique em Conectar | "Código incorreto. Confira o código na janela do auxiliar…". Na janela do auxiliar: "Código do auxiliar incorreto." |
+| 4 | Digite o código **certo** (com ou sem espaço, minúsculo serve) | Ponto roxo e "Conectado: som do PC sem o Discord." O campo some. O **medidor de nível** mexe com o vídeo tocando e fica parado quando só a call fala. |
+| 5 | Compartilhe uma janela. Numa **outra janela** (anônima), entre como B e clique em **Assistir** | B ouve o vídeo e **não** ouve a voz da call. A faixa de A não mostra aviso de eco da call. Se A assistir alguém, essa tela começa muda, com o aviso "O auxiliar manda o som deste navegador também…". |
+| 6 | Com B assistindo, mexa em **Atraso do áudio** | O "buffer" ao lado do medidor sobe junto (~50 ms + o atraso). Ajuste até a boca bater com o som num vídeo com fala. Anote o valor bom. |
+| 7 | **Feche o Discord** (sair de verdade, pela bandeja) | Em até ~2 s: "Conectado. O Discord está fechado: vai o som do PC inteiro." Abra o Discord de novo: volta a "sem o Discord". |
+| 8 | Feche o auxiliar (Ctrl+C) durante a transmissão | "O auxiliar desconectou. Tentando de novo…" A transmissão continua, sem som. Abra o auxiliar de novo: como o código mudou, aparece "Código incorreto". Digite o novo: o som volta sem parar a transmissão. |
+| 9 | Pare de compartilhar. Feche o auxiliar e clique em **Compartilhar** com "Auxiliar" escolhido | Compartilha com o **áudio do navegador** e avisa "O auxiliar não está conectado: usando o áudio do navegador." |
+| 10 | Com o auxiliar conectado em A, recarregue a página de A | Reconecta sozinho com o código lembrado (sem clicar). |
+| 11 | Com A transmitindo pelo auxiliar, abra o site em **outra aba** (mesma janela) | A outra aba mostra "O auxiliar está conectado em outra aba…" e **não** derruba o som de A. |
+| 12 | Erre o código **5 vezes** | Na janela do auxiliar: "5 tentativas erradas: o código foi trocado." e um código novo. O antigo deixa de valer. |
+| 13 | Firefox: escolha Auxiliar, conecte e compartilhe | Funciona também: o som vem do auxiliar, não do navegador. Anote se o Firefox reclamar de "conteúdo misto". |
+
+### Produção (depois de um deploy, com a sua ordem)
+Abra o auxiliar **sem** `--dev`. O site em `https://pragas-telas.pragas-telas.workers.dev` precisa
+conectar a `ws://127.0.0.1:47913`.
+
+| # | Faça | Esperado |
+|---|---|---|
+| 1 | Escolha Auxiliar e clique em Conectar | O Chrome/Edge 147+ deve perguntar sobre **acessar a rede local** (ou "dispositivos locais"). Clique em Permitir: conecta. **Anote o texto exato do pedido e a versão do navegador.** |
+| 2 | Recarregue a página | Reconecta sozinho, sem perguntar de novo. |
+| 3 | Em outro perfil, **bloqueie** a permissão e tente | "O navegador bloqueou o acesso ao auxiliar…" com o caminho para liberar. |
+| 4 | Abra `http://localhost:8787` (dev) com o auxiliar **sem** `--dev` | Não conecta ("Auxiliar não encontrado…"), e o auxiliar registra "Conexão recusada: Origin não autorizado". |
+
+### Automatizado (fase 2, etapa 1)
+- `tests/auxiliar-protocolo.test.ts`: sobe o `.exe` de verdade em portas de teste, com `--tom`.
+  - Handshake por TCP cru: aceita o Origin de produção e responde **403** sem Origin, com outro site, com variações
+    (http://, subdomínio, barra no fim, maiúsculas, `null`), com Origin repetido, com Host não local e com outro caminho.
+  - localhost só com `--dev`, e a porta não abre pelo IP da rede.
+  - Código errado (4001, nenhum byte de áudio), mensagem inválida, versão, código certo (PCM 48 kHz estéreo),
+    substituição (4002), `ocupado` (4005) e a troca do código depois de 5 erros.
+  - É pulado, com aviso, sem o .NET SDK.
+- `tests/auxiliar.test.ts`: constantes iguais no C# e no TS, buffer anti-engasgo (alvo, estéreo, deriva de
+  ±0,3% por 2 minutos sem engasgo, 44,1 kHz, engasgo, descarte, atraso), estados da conexão,
+  permissão de rede local com os três nomes, fallback da fonte de áudio e "a trilha nunca vai para o alto-falante".
+- **Edge sem janela, com CDP** (auxiliar em `--tom`): conecta com o código, o medidor mexe, o atraso de 200 ms dá
+  um buffer de ~240 ms, B recebe vídeo e áudio e ouve o tom de 440 Hz, a segunda aba não toma o auxiliar, e parar a
+  transmissão não desconecta o auxiliar.

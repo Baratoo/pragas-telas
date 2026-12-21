@@ -113,6 +113,39 @@ export function opcoesCaptura(incluirAudio: boolean, suporte: SuporteAudio = SEM
 	};
 }
 
+/**
+ * De onde vem o som da transmissão (seletor "Áudio"):
+ * - nenhum: só vídeo;
+ * - navegador: o áudio do getDisplayMedia (o comportamento de antes do auxiliar);
+ * - auxiliar: o som do PC menos o Discord, vindo do auxiliar nativo; o getDisplayMedia vai com audio:false.
+ */
+export type FonteAudio = 'nenhum' | 'navegador' | 'auxiliar';
+
+/** A fonte ao abrir a sala: a lembrada, ou a de antes do auxiliar ("navegador" onde há áudio). */
+export function fonteInicial(salva: string | null, cap: Capacidade): FonteAudio {
+	if (salva === 'auxiliar' || salva === 'nenhum') return salva;
+	return cap.audio ? 'navegador' : 'nenhum';
+}
+
+export type PlanoAudio = {
+	/** Pede áudio ao getDisplayMedia. */
+	pedirAudioNavegador: boolean;
+	/** Junta a trilha do auxiliar ao vídeo. */
+	usarAuxiliar: boolean;
+	/** Escolheu o auxiliar, mas ele não está conectado. */
+	aviso: 'auxiliar_ausente' | 'auxiliar_ausente_sem_audio' | null;
+};
+
+/**
+ * Decide, no clique, o que pedir. FALLBACK OBRIGATÓRIO: sem o auxiliar conectado, a escolha
+ * "auxiliar" cai no comportamento de antes (áudio do navegador, onde existe).
+ */
+export function planoDeAudio(fonte: FonteAudio, auxiliarConectado: boolean, cap: Capacidade): PlanoAudio {
+	if (fonte === 'auxiliar' && auxiliarConectado) return { pedirAudioNavegador: false, usarAuxiliar: true, aviso: null };
+	if (fonte === 'auxiliar') return { pedirAudioNavegador: cap.audio, usarAuxiliar: false, aviso: cap.audio ? 'auxiliar_ausente' : 'auxiliar_ausente_sem_audio' };
+	return { pedirAudioNavegador: fonte === 'navegador', usarAuxiliar: false, aviso: null };
+}
+
 /** Avisos a mostrar depois de uma captura bem-sucedida. */
 export function avisosDaCaptura(pediuAudio: boolean, veioAudio: boolean, superficie: string | undefined, cap: Capacidade): AvisoCaptura[] {
 	const avisos: AvisoCaptura[] = [];

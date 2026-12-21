@@ -15,7 +15,8 @@ Grupo pequeno de amigos (uns 10 a 20). Sem contas: cada pessoa entra com um nick
 4. Entra numa sala (máximo de 6 pessoas).
 5. Na sala pode:
    - compartilhar a própria tela (botão "Compartilhar"; para parar, "Parar"), com a
-     checkbox "Incluir áudio" (ligada por padrão);
+     o seletor "Áudio": Nenhum, Do navegador (o padrão onde há áudio) ou Auxiliar (sem Discord),
+     que usa o auxiliar nativo do Windows (docs/AUXILIAR.md);
    - ajustar o volume ou silenciar cada tela que assiste (a própria miniatura sempre fica muda);
    - clicar em "Assistir" na tela de quem está ao vivo;
    - ampliar uma tela (tela cheia);

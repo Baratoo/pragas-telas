@@ -460,6 +460,12 @@ body {
 	border-color: var(--cor-roxo-claro);
 }
 
+.segmento:disabled {
+	opacity: 0.5;
+	cursor: default;
+	border-color: var(--cor-borda);
+}
+
 .segmento[aria-pressed='true'] {
 	background: var(--cor-roxo);
 	border-color: var(--cor-roxo);
@@ -668,6 +674,91 @@ body {
 
 .status-captura:empty {
 	display: none;
+}
+
+/* Painel do auxiliar de áudio (estado, código, medidor e sincronia). */
+.auxiliar {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 10px 12px;
+	border: var(--borda-fina);
+	border-radius: var(--raio-pequeno);
+	background: var(--cor-superficie);
+}
+
+.auxiliar[hidden],
+.auxiliar-codigo[hidden],
+.auxiliar-linha[hidden] {
+	display: none;
+}
+
+.auxiliar-estado {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	margin: 0;
+	color: var(--cor-texto-2);
+	font-size: 0.88rem;
+}
+
+.auxiliar-ponto {
+	flex: none;
+	width: 8px;
+	height: 8px;
+	border-radius: var(--raio-pilula);
+	background: var(--cor-cinza-rato);
+}
+
+.auxiliar-ponto-ok {
+	background: var(--cor-roxo-claro);
+}
+
+.auxiliar-ponto-procurando {
+	background: var(--cor-dourado);
+}
+
+.auxiliar-codigo,
+.auxiliar-linha {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.auxiliar-campo {
+	width: 9ch;
+	padding: 4px 8px;
+	background: var(--cor-fundo);
+	color: var(--cor-texto);
+	border: var(--borda-fina);
+	border-radius: var(--raio-pequeno);
+	font: inherit;
+	letter-spacing: 0.1em;
+	text-transform: uppercase;
+}
+
+.auxiliar-campo:focus-visible {
+	outline: none;
+	border-color: var(--cor-foco);
+	box-shadow: 0 0 0 3px var(--cor-brilho-roxo);
+}
+
+.medidor {
+	display: inline-block;
+	width: 120px;
+	height: 8px;
+	overflow: hidden;
+	border-radius: var(--raio-pilula);
+	background: var(--cor-borda);
+}
+
+.medidor-barra {
+	display: block;
+	width: 0;
+	height: 100%;
+	background: var(--cor-roxo-claro);
+	transition: width 80ms linear;
 }
 
 /* Faixa fixa enquanto compartilha */

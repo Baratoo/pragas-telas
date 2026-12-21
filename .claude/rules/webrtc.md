@@ -8,7 +8,8 @@ paths:
 - Todo o código de rede fica aqui, atrás da interface `Transporte`. A UI nunca usa `RTCPeerConnection` direto.
 - Captura só com `navigator.mediaDevices.getDisplayMedia(...)`, chamada a partir de um clique. **Áudio apenas da transmissão, nunca microfone.**
 - `getUserMedia` é proibido (nem microfone, nem câmera).
-- Com "Incluir áudio": `audio: { suppressLocalAudioPlayback: false }`, `systemAudio: "include"`, mais `windowAudio: "window"` e `restrictOwnAudio: true` quando detectados. Sem: `audio: false`. Nunca `windowAudio: "exclude"` com `systemAudio: "include"`.
+- Áudio "Auxiliar" conectado: `getDisplayMedia` com `audio: false`, e a faixa do auxiliar (`MediaStreamAudioDestinationNode`) entra na mesma `MediaStream` do vídeo. Sem o auxiliar conectado, cai em "Do navegador" (`planoDeAudio` em `captura.ts`).
+- Com "Do navegador": `audio: { suppressLocalAudioPlayback: false }`, `systemAudio: "include"`, mais `windowAudio: "window"` e `restrictOwnAudio: true` quando detectados. Sem: `audio: false`. Nunca `windowAudio: "exclude"` com `systemAudio: "include"`.
 - Vídeo: só `frameRate: { ideal: 60 }`; nunca largura ou altura (borra).
 - Nunca assumir que veio áudio: checar `stream.getAudioTracks().length` e enviar `compartilhando {ativo, audio}` com o valor real.
 - Aviso de eco quando `videoTrack.getSettings().displaySurface === "monitor"` e há faixa de áudio.

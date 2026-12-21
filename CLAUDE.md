@@ -36,6 +36,10 @@ transmissão** (jogo, vídeo, aba). Sem microfone, sem chat, sem contas.
 - `scripts/`: `dev.mjs`, `testar-hello.mjs`, `testar-presenca.mjs`, `testar-salas.mjs`, `testar-senha.mjs` (testes de ponta a ponta com o dev rodando;
   mandam `Origin` e usam `CODIGO_TESTE` quando há senha)
 - Commits no PowerShell 5.1: use `git commit -F arquivo` (aspas duplas em `-m` quebram os argumentos)
+- `src/cliente/auxiliar/`: conexão com o auxiliar, buffer anti-engasgo (`buffer.ts`, puro) e o AudioWorklet
+  (`processador.ts`, importado com `?worker&url`)
+- `auxiliar/`: o auxiliar nativo (`dotnet build auxiliar -c Release`; `--dev`, `--tom` para testes). Comandos de
+  diagnóstico do antigo protótipo: `listar`, `excluir`, `incluir`
 - `src/cliente/captura.ts`: captura local com `getDisplayMedia` (capacidade pelo recurso, nunca pelo nome do navegador; testável com mocks)
 - `tests/`: vitest · `docs/`: PRD, protocolo, plano, decisões, TESTES.md (roteiro manual por etapa), DEPLOY.md (senha e deploy)
 - Nicks na UI: sempre texto (`el()`/`textContent`), nunca `innerHTML` (há teste)
@@ -48,7 +52,12 @@ transmissão** (jogo, vídeo, aba). Sem microfone, sem chat, sem contas.
 - Front em TypeScript com Vite.
 - WebRTC P2P em mesh. O espectador só conecta a quem clicou "Assistir" (sob demanda).
 - Captura com `getDisplayMedia`: **áudio apenas da transmissão, nunca microfone**
-  (`getUserMedia` proibido). O áudio é opcional: checkbox "Incluir áudio", ligada por padrão.
+  (`getUserMedia` proibido). Seletor "Áudio": Nenhum / Do navegador (padrão onde há áudio) /
+  Auxiliar (sem Discord). Com o auxiliar, `getDisplayMedia` vai com `audio: false`, e o som vem
+  do auxiliar nativo. Sem auxiliar, tudo funciona como antes (fallback obrigatório).
+- Auxiliar nativo (`auxiliar/`, C# .NET 8, Windows): WebSocket **só em 127.0.0.1:47913**, Origin do site
+  (localhost só com `--dev`) + código da sessão. Protocolo em docs/AUXILIAR.md, espelhado em
+  `src/cliente/auxiliar/protocolo.ts` (há teste que confere os dois lados).
   Só funciona no Chrome/Edge do computador; nos outros navegadores, avisar o usuário.
 - STUN/TURN da Cloudflare. Credenciais TURN geradas **no servidor** em `/api/ice`; a chave
   nunca vai ao navegador. Sem TURN, funciona só com `stun:stun.cloudflare.com:3478`.

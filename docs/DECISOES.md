@@ -203,6 +203,29 @@ Confira de novo antes de mudanças grandes, porque os planos mudam.
 - **Lembrar o código.** O navegador guarda o código no `localStorage` só depois que o servidor
   o aceitou. Se o servidor recusar o código, ele é esquecido.
 
+## 8c. Auxiliar de áudio nativo (fase 2, etapa 1, 2026-12-21)
+Protocolo e segurança: docs/AUXILIAR.md.
+- **Servidor WebSocket feito sobre `TcpListener`**, com o handshake da RFC 6455 escrito à mão e o WebSocket da
+  biblioteca padrão (`WebSocket.CreateFromStream`). Por quê:
+  - Nenhum pacote novo.
+  - O `HttpListener` (http.sys) casa o prefixo pelo `Host` e pode exigir `netsh http add urlacl` para `127.0.0.1`.
+  - O Kestrel traria o framework ASP.NET Core, que pesa no executável autocontido da etapa 3.
+  - E a conferência de Origin e Host fica explícita e testável (`Handshake.Avaliar`).
+- **O código vai na 1ª mensagem, não na URL.** Uma recusa no handshake chega ao site como um fechamento
+  1006 genérico. Assim, o Origin errado leva 403 antes do WebSocket, e o código errado volta como `token_incorreto`, o que
+  deixa a mensagem para o usuário clara. Nenhum áudio sai antes do código certo.
+- **Porta fixa 47913:** fica abaixo da faixa dinâmica do Windows (49152+), onde o Hyper-V e o WSL reservam portas. Nesta
+  máquina, as reservas eram 5357, 13508, 50000-50059 e 53330-53829.
+- **Silêncio quando nada toca:** o Windows não manda pacotes. O auxiliar preenche só o buraco, para o relógio do
+  buffer do site não acumular erro.
+- **Captura só com o site conectado**, e ela recomeça sozinha quando o Discord abre ou fecha (conferido a cada 2 s).
+- **`substituir`:** só um clique toma o auxiliar de outra aba. A conexão automática recebe `ocupado`.
+- **Permissão de rede local:** a doc oficial do Chrome lida em 2026-12-21 (de 2025) ainda dizia que o WebSocket não era
+  cobrado. Artigos de 2026 dizem que é cobrado desde o Chrome 147, com a permissão `loopback-network`.
+  O site trata os dois casos e só tenta conectar depois de um clique. O teste em produção vai confirmar.
+- **Mono:** o Opus do WebRTC manda mono sem `stereo=1` no SDP. Medido no Edge sem janela: o tom estéreo chegou
+  misturado em mono. Fica registrado como limite.
+
 ## 9. Ambiente de desenvolvimento
 - A documentação do wrangler diz que ele roda em "macOS 13.5+, Windows 11, and Linux".
   **O Windows 10 não é oficialmente suportado.** Funcionou até agora (instalação, `wrangler types`),

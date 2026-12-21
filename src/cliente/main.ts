@@ -4,7 +4,8 @@
 import './ui/tema.css';
 import './ui/estilo.css';
 import type { IdSala, MsgLobby, SalaLobby } from '../compartilhado/protocolo';
-import { Captura, capacidade, detectarSuporteAudio, type DispositivosMidia, type ResultadoCaptura } from './captura';
+import { ControleAuxiliar } from './auxiliar/controle';
+import { Captura, capacidade, detectarSuporteAudio, fonteInicial, planoDeAudio, type DispositivosMidia, type FonteAudio, type PlanoAudio, type ResultadoCaptura } from './captura';
 import { Conexao } from './conexao';
 import { detectarCodecEficiente } from './rtc/codecs';
 import { textoEstatistica, textoSobrecarga, VigiaSobrecarga } from './rtc/estatisticas';
@@ -16,7 +17,7 @@ import { avisar } from './ui/aviso';
 import { criarTelaEntrada, salvarCodigo } from './ui/telaEntrada';
 import { criarTelaLobby } from './ui/telaLobby';
 import { criarTelaSala } from './ui/telaSala';
-import { TEXTO_CAPTURA, TEXTO_CONEXAO_CAIU, TEXTO_ERRO, TEXTO_SEM_CONEXAO } from './ui/textos';
+import { TEXTO_AUXILIAR, TEXTO_CAPTURA, TEXTO_CONEXAO_CAIU, TEXTO_ERRO, TEXTO_SALA, TEXTO_SEM_CONEXAO } from './ui/textos';
 
 // http:// num domínio de verdade → mesma página em https:// (sem HTTPS não dá para compartilhar tela).
 const paraHttps = urlHttps(location);
@@ -65,6 +66,29 @@ const cap = capacidade(dispositivos);
 if (matchMedia('(hover: none) and (pointer: coarse)').matches) cap.tela = false;
 /** Sala em que a captura atual começou: trocar ou sair dela encerra a captura. */
 let salaDaCaptura: IdSala | null = null;
+
+// ---------- áudio da transmissão: nenhum, do navegador ou do auxiliar nativo ----------
+const CHAVE_FONTE_AUDIO = 'pragas-telas:fonte-audio';
+const auxiliar = new ControleAuxiliar({
+	estado: (e, info, erro) => sala.auxiliar(e, info, erro),
+	nivel: (m) => sala.nivelAuxiliar(m),
+});
+/** A cópia da faixa do auxiliar usada pela transmissão atual (parada ao parar de compartilhar). */
+let audioAuxiliar: MediaStreamTrack | null = null;
+
+/** `clique`: veio do seletor (gesto do usuário), então pode conectar e pedir permissão. */
+function definirFonte(f: FonteAudio, clique: boolean): void {
+	sala.fonteAudio(f);
+	try {
+		localStorage.setItem(CHAVE_FONTE_AUDIO, f);
+	} catch {
+		// sem storage
+	}
+	if (f !== 'auxiliar') return auxiliar.desligar();
+	const parado = ['desligado', 'sem_codigo', 'nao_encontrado', 'em_outra_aba'].includes(auxiliar.estado);
+	if (clique && parado) auxiliar.conectar(auxiliar.codigoLembrado);
+	else if (!clique) void auxiliar.conectarSePermitido(auxiliar.codigoLembrado, ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname));
+}
 
 // ---------- rede da transmissão (WebRTC atrás da interface Transporte) ----------
 
@@ -124,16 +148,28 @@ const sala = criarTelaSala(
 			transporte.pararDeAssistir(alvo);
 			sala.estadoAssistir(alvo, null);
 		},
-		aoCompartilhar(incluirAudio) {
+		aoCompartilhar(fonte) {
 			// Chamado direto do clique: getDisplayMedia roda sem nenhum await antes.
-			const promessa = captura.iniciar(incluirAudio);
+			// Sem o auxiliar conectado, "auxiliar" cai no áudio do navegador (fallback obrigatório).
+			const plano = planoDeAudio(fonte, auxiliar.conectado, cap);
+			const promessa = captura.iniciar(plano.pedirAudioNavegador);
+			auxiliar.retomar();
 			sala.ocupado(true);
 			sala.status('');
 			const onde = ultimoLobby ? minhaSala(ultimoLobby) : null;
 			void promessa.then((r) => {
 				sala.ocupado(false);
-				tratarCaptura(r, onde);
+				tratarCaptura(r, onde, plano);
 			});
+		},
+		aoFonteAudio(f) {
+			definirFonte(f, true);
+		},
+		aoConectarAuxiliar(codigo) {
+			auxiliar.conectar(codigo);
+		},
+		aoAtrasoAuxiliar(ms) {
+			auxiliar.definirAtraso(ms);
 		},
 		aoParar() {
 			pararCaptura(true);
@@ -185,7 +221,7 @@ function definirQualidade(q: Qualidade): void {
 transporte.aoEstado((alvo, estado) => sala.estadoAssistir(alvo, estado));
 transporte.aoMidia((alvo, stream) => sala.midiaAssistir(alvo, stream));
 
-function tratarCaptura(r: ResultadoCaptura, onde: IdSala | null): void {
+function tratarCaptura(r: ResultadoCaptura, onde: IdSala | null, plano: PlanoAudio): void {
 	switch (r.tipo) {
 		case 'ok': {
 			const atual = ultimoLobby ? minhaSala(ultimoLobby) : null;
@@ -195,11 +231,22 @@ function tratarCaptura(r: ResultadoCaptura, onde: IdSala | null): void {
 				return;
 			}
 			salaDaCaptura = atual;
-			transporte.definirTransmissao(r.stream); // pronto para atender pedidos de assistir
-			sala.compartilhando(r.video, r.avisos.map((a) => TEXTO_CAPTURA[a]));
-			// Tela inteira com áudio: o que eu assistir volta para os outros → assistidas começam mudas.
-			sala.modoEco(r.avisos.includes('eco'));
-			conexao.enviar({ tipo: 'compartilhando', ativo: true, audio: r.audio });
+			const avisos: string[] = r.avisos.map((a) => TEXTO_CAPTURA[a]);
+			if (plano.aviso) avisos.push(TEXTO_AUXILIAR[plano.aviso]);
+			// Auxiliar: vídeo do getDisplayMedia (pedido com audio:false) + a trilha do auxiliar.
+			const faixaAuxiliar = plano.usarAuxiliar ? auxiliar.faixaParaTransmitir() : null;
+			if (plano.usarAuxiliar && !faixaAuxiliar) avisos.push(TEXTO_AUXILIAR.auxiliar_ausente_sem_audio); // caiu com o seletor aberto
+			audioAuxiliar = faixaAuxiliar;
+			transporte.definirTransmissao(faixaAuxiliar ? new MediaStream([r.video, faixaAuxiliar]) : r.stream); // pronto para atender pedidos de assistir
+			sala.compartilhando(r.video, avisos);
+			if (faixaAuxiliar) {
+				// O auxiliar também pega o som deste navegador: o que eu assistir voltaria para os outros.
+				sala.modoEco(true, TEXTO_SALA.eco_auxiliar);
+			} else {
+				// Tela inteira com áudio: o que eu assistir volta para os outros → assistidas começam mudas.
+				sala.modoEco(r.avisos.includes('eco'));
+			}
+			conexao.enviar({ tipo: 'compartilhando', ativo: true, audio: faixaAuxiliar !== null || r.audio });
 			return;
 		}
 		case 'abandonado':
@@ -221,6 +268,8 @@ function pararCaptura(avisarServidor: boolean): void {
 	// Pelo nosso estado, não por captura.ativa: no "ended" a Captura já se desligou sozinha.
 	const estava = salaDaCaptura !== null;
 	captura.parar(); // também invalida um seletor ainda aberto
+	audioAuxiliar?.stop(); // só a cópia: a trilha do auxiliar continua para a próxima vez
+	audioAuxiliar = null;
 	transporte.definirTransmissao(null); // fecha as conexões com quem me assistia
 	salaDaCaptura = null;
 	sala.compartilhando(null);
@@ -367,8 +416,21 @@ addEventListener('hashchange', () => {
 addEventListener('pagehide', () => {
 	encerrarRede();
 	captura.parar();
+	auxiliar.desligar();
 	conexao.fechar();
 });
+
+{
+	let salva: string | null = null;
+	try {
+		salva = localStorage.getItem(CHAVE_FONTE_AUDIO);
+	} catch {
+		// ignora
+	}
+	sala.valoresAuxiliar(auxiliar.codigoLembrado, auxiliar.atraso);
+	sala.auxiliar(auxiliar.estado, null, null);
+	definirFonte(fonteInicial(salva, cap), false);
+}
 
 atualizarDestino();
 mostrar(entrada.raiz);

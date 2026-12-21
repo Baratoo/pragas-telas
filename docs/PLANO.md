@@ -17,5 +17,15 @@ e uma PARADA até o usuário dizer "segue".
 | 9 | Reconexão e limpeza: caiu a internet, fechou a aba, voltou | A tela volta sem F5. |
 | 10 | Deploy final e ajustes | Comando entregue; deploy só com "pode fazer o deploy". |
 
+## Fase 2: auxiliar de áudio nativo (Windows), pedida em 2026-12-21
+Leva o som do PC **sem o Discord** para a transmissão. Fallback obrigatório: sem o auxiliar, o site
+funciona igual a antes. Detalhes em docs/AUXILIAR.md.
+
+| # | Etapa | Pronto quando |
+|---|---|---|
+| F2.1 | Auxiliar com servidor local (127.0.0.1, porta 47913, Origin + código da sessão), PCM 48 kHz estéreo de "tudo menos o Discord". No site: seletor "Áudio" (Nenhum / Do navegador / Auxiliar), AudioWorklet com buffer anti-engasgo, atraso (sincronia), medidor e permissão de rede local. | Feito (`fase 2, etapa 1`). Testes: `tests/auxiliar.test.ts`, `tests/auxiliar-protocolo.test.ts`. Roteiro em docs/TESTES.md. |
+| F2.2 | Abrir e fechar sozinho: protocolo `pragas://` (HKCU), encerrar ao parar ou ao cair a conexão; avaliar excluir também o navegador. | |
+| F2.3 | Instalação e distribuição: cópia para `%LOCALAPPDATA%\Pragas-Telas`, publicação autocontida, botão "Baixar o auxiliar", atualização automática, README e docs/OPERACAO.md. | |
+
 Mudança de plano aprovada em 2026-12-19: a senha do servidor saiu da antiga etapa 9 e foi
 para logo depois da Etapa 5. Nenhum deploy (nem de teste) acontece antes da senha.

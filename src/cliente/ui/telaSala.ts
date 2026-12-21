@@ -1,17 +1,27 @@
 // Tela da sala: nome, quem está nela, "Sair", compartilhar a própria tela e a GRADE de transmissões.
 // Nicks SEMPRE como texto (via el/append), nunca innerHTML.
 import { LIMITE_POR_SALA, type Membro, type SalaLobby } from '../../compartilhado/protocolo';
-import type { Capacidade } from '../captura';
+import { fracaoDoMedidor, MAX_ATRASO_MS } from '../auxiliar/buffer';
+import type { EstadoAuxiliar } from '../auxiliar/conexao';
+import type { MsgDoProcessador } from '../auxiliar/processador';
+import type { InfoAuxiliar } from '../auxiliar/protocolo';
+import type { Capacidade, FonteAudio } from '../captura';
 import { estimativaUpload, type Qualidade } from '../rtc/qualidade';
 import type { EstadoAssistir } from '../rtc/transporte';
 import { el, iconeSom } from './dom';
 import { itemMembro } from './telaLobby';
-import { TEXTO_SALA } from './textos';
+import { textoEstadoAuxiliar, TEXTO_SALA } from './textos';
 
 export type AcoesSala = {
 	aoSair(): void;
 	/** Chamado DIRETO do clique (getDisplayMedia exige ativação do usuário). */
-	aoCompartilhar(incluirAudio: boolean): void;
+	aoCompartilhar(fonte: FonteAudio): void;
+	/** Clique no seletor "Áudio" (também é um gesto do usuário: pode conectar ao auxiliar). */
+	aoFonteAudio(fonte: FonteAudio): void;
+	/** "Conectar" com o código do auxiliar. */
+	aoConectarAuxiliar(codigo: string): void;
+	/** Slider de sincronia: atraso do áudio do auxiliar, em ms. */
+	aoAtrasoAuxiliar(ms: number): void;
 	aoParar(): void;
 	/** Clique em "Assistir" (ou "Tentar de novo"). */
 	aoAssistir(alvo: string): void;
@@ -41,9 +51,23 @@ export type TelaSala = {
 	/**
 	 * Estou compartilhando a TELA INTEIRA com áudio: o que eu assistir vai junto na minha
 	 * transmissão. As telas assistidas começam mudas, com aviso e botão para ativar o som.
+	 * `texto` troca o aviso (o auxiliar também manda o som do navegador).
 	 */
-	modoEco(ativo: boolean): void;
+	modoEco(ativo: boolean, texto?: string): void;
+	/** Marca a fonte de áudio escolhida e mostra o painel do auxiliar quando for ela. */
+	fonteAudio(f: FonteAudio): void;
+	/** Estado da conexão com o auxiliar. */
+	auxiliar(estado: EstadoAuxiliar, info: InfoAuxiliar | null, erroCaptura: string | null): void;
+	/** Medidor de nível do áudio do auxiliar (chega a cada 100 ms). */
+	nivelAuxiliar(m: MsgDoProcessador): void;
+	/** Valores lembrados: código e atraso. */
+	valoresAuxiliar(codigo: string, atrasoMs: number): void;
 };
+
+/** Estados em que o campo do código aparece (falta código, ou ele foi recusado). */
+export function pedeCodigo(estado: EstadoAuxiliar): boolean {
+	return estado === 'desligado' || estado === 'sem_codigo' || estado === 'codigo_incorreto' || estado === 'em_outra_aba' || estado === 'nao_encontrado';
+}
 
 /**
  * Miniatura da própria tela. SEMPRE MUDA: recebe só a faixa de VÍDEO (o elemento nem tem
@@ -171,17 +195,66 @@ export function criarTelaSala(acoes: AcoesSala, cap: Capacidade): TelaSala {
 
 	// ---------- controles de compartilhar ----------
 	const botaoCompartilhar = el('button', { type: 'button', class: 'botao botao-primario' }, 'Compartilhar tela');
-	const caixaAudio = el('input', { type: 'checkbox', id: 'incluir-audio' });
-	caixaAudio.checked = cap.audio;
-	caixaAudio.disabled = !cap.audio;
 	const statusCaptura = el('p', { class: 'status status-captura', role: 'status' });
-	botaoCompartilhar.addEventListener('click', () => acoes.aoCompartilhar(caixaAudio.checked));
+	let fonte: FonteAudio = cap.audio ? 'navegador' : 'nenhum';
+	botaoCompartilhar.addEventListener('click', () => acoes.aoCompartilhar(fonte));
+
+	// Seletor "Áudio": Nenhum / Do navegador / Auxiliar (sem Discord).
+	const opcoesAudio: Record<FonteAudio, HTMLButtonElement> = {
+		nenhum: el('button', { type: 'button', class: 'segmento', 'aria-pressed': 'false', title: 'Só a imagem' }, 'Nenhum'),
+		navegador: el(
+			'button',
+			{ type: 'button', class: 'segmento', 'aria-pressed': 'false', title: 'O som que o navegador captura junto com a tela (aba, janela ou tela inteira)' },
+			'Do navegador',
+		),
+		auxiliar: el('button', { type: 'button', class: 'segmento', 'aria-pressed': 'false', title: 'O som do PC, menos o Discord (precisa do auxiliar aberto no Windows)' }, 'Auxiliar (sem Discord)'),
+	};
+	opcoesAudio.navegador.disabled = !cap.audio;
+	for (const f of ['nenhum', 'navegador', 'auxiliar'] as const) opcoesAudio[f].addEventListener('click', () => acoes.aoFonteAudio(f));
 	const linhaCompartilhar = el(
 		'div',
 		{ class: 'compartilhar-linha' },
 		botaoCompartilhar,
-		el('label', { class: 'caixa', for: 'incluir-audio' }, caixaAudio, 'Incluir áudio'),
+		el('div', { class: 'qualidade', role: 'group', 'aria-label': 'Áudio da sua transmissão' }, el('span', { class: 'discreto' }, 'Áudio:'), opcoesAudio.nenhum, opcoesAudio.navegador, opcoesAudio.auxiliar),
 	);
+
+	// Painel do auxiliar: estado, código, medidor e sincronia. Fica visível durante a transmissão.
+	const pontoAuxiliar = el('span', { class: 'auxiliar-ponto', 'aria-hidden': 'true' });
+	const textoAuxiliar = el('span', {});
+	const estadoAuxiliar = el('p', { class: 'auxiliar-estado', role: 'status' }, pontoAuxiliar, textoAuxiliar);
+	const campoCodigo = el('input', { type: 'text', class: 'auxiliar-campo', maxlength: '9', autocomplete: 'off', spellcheck: 'false', placeholder: 'ABC 234', 'aria-label': 'Código do auxiliar' });
+	const formCodigo = el(
+		'form',
+		{ class: 'auxiliar-codigo' },
+		el('span', { class: 'discreto' }, 'Código do auxiliar:'),
+		campoCodigo,
+		el('button', { type: 'submit', class: 'botao botao-pequeno' }, 'Conectar'),
+	);
+	formCodigo.addEventListener('submit', (e) => {
+		e.preventDefault();
+		acoes.aoConectarAuxiliar(campoCodigo.value);
+	});
+	const barraNivel = el('span', { class: 'medidor-barra' });
+	const medidor = el('span', { class: 'medidor', role: 'meter', 'aria-label': 'Nível do áudio do auxiliar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' }, barraNivel);
+	const detalheNivel = el('span', { class: 'discreto' });
+	const atraso = el('input', { type: 'range', class: 'volume', min: '0', max: String(MAX_ATRASO_MS), step: '10', value: '0', 'aria-label': 'Atraso do áudio em milissegundos' });
+	const valorAtraso = el('output', { class: 'discreto' }, '0 ms');
+	atraso.addEventListener('input', () => {
+		valorAtraso.textContent = `${atraso.value} ms`;
+		acoes.aoAtrasoAuxiliar(Number(atraso.value));
+	});
+	const linhaAudio = el(
+		'div',
+		{ class: 'auxiliar-linha' },
+		el('span', { class: 'discreto' }, 'Nível:'),
+		medidor,
+		detalheNivel,
+		el('span', { class: 'discreto', title: 'Se o som chega antes da imagem, aumente o atraso.' }, 'Atraso do áudio:'),
+		atraso,
+		valorAtraso,
+	);
+	const painelAuxiliar = el('div', { class: 'auxiliar' }, estadoAuxiliar, formCodigo, linhaAudio);
+	painelAuxiliar.hidden = true;
 
 	// Qualidade: vale antes e durante a transmissão (muda na hora para quem já assiste).
 	const opcoesQualidade: Record<Qualidade, HTMLButtonElement> = {
@@ -206,6 +279,7 @@ export function criarTelaSala(acoes: AcoesSala, cap: Capacidade): TelaSala {
 				'div',
 				{ class: 'compartilhar' },
 				linhaCompartilhar,
+				painelAuxiliar,
 				seletorQualidade,
 				!cap.audio && el('p', { class: 'discreto' }, 'Compartilhar com áudio só funciona no Chrome/Edge do computador.'),
 				statusCaptura,
@@ -258,6 +332,7 @@ export function criarTelaSala(acoes: AcoesSala, cap: Capacidade): TelaSala {
 	let miniatura: HTMLVideoElement | null = null;
 	let ultimo: { sala: SalaLobby; meuId: string } | null = null;
 	let eco = false;
+	let textoEco: string = TEXTO_SALA.eco_assistir;
 	const visoes = new Map<string, Visao>();
 	/** Cartões já montados, reaproveitados enquanto nada visível mudar (a tela cheia não cai). */
 	const cartoes = new Map<string, { assinatura: string; figura: HTMLElement }>();
@@ -292,7 +367,7 @@ export function criarTelaSala(acoes: AcoesSala, cap: Capacidade): TelaSala {
 		const rotulo = el('span', { class: 'estado-assistir', role: 'status' });
 		const botaoSom = el('button', { type: 'button', class: 'botao botao-primario botao-som' }, 'Clique para ativar o som');
 		botaoSom.hidden = true;
-		const avisoEco = el('p', { class: 'aviso-eco' }, TEXTO_SALA.eco_assistir);
+		const avisoEco = el('p', { class: 'aviso-eco' }, textoEco);
 		avisoEco.hidden = true;
 		const botaoTentar = el('button', { type: 'button', class: 'botao' }, 'Tentar de novo');
 		botaoTentar.addEventListener('click', () => acoes.aoAssistir(alvo));
@@ -500,9 +575,39 @@ export function criarTelaSala(acoes: AcoesSala, cap: Capacidade): TelaSala {
 			avisoSobrecarga.hidden = texto === null;
 			avisoSobrecarga.textContent = texto ?? '';
 		},
-		modoEco(ativo) {
+		fonteAudio(f) {
+			fonte = f;
+			for (const k of ['nenhum', 'navegador', 'auxiliar'] as const) opcoesAudio[k].setAttribute('aria-pressed', String(k === f));
+			painelAuxiliar.hidden = f !== 'auxiliar';
+		},
+		auxiliar(estado, info, erroCaptura) {
+			textoAuxiliar.textContent = textoEstadoAuxiliar(estado, info, erroCaptura);
+			const ok = estado === 'conectado' && !erroCaptura;
+			const procurando = estado === 'conectando' || estado === 'reconectando' || estado === 'nao_encontrado';
+			pontoAuxiliar.className = `auxiliar-ponto${ok ? ' auxiliar-ponto-ok' : procurando ? ' auxiliar-ponto-procurando' : ''}`;
+			formCodigo.hidden = !pedeCodigo(estado);
+			linhaAudio.hidden = estado !== 'conectado';
+			if (estado !== 'conectado') {
+				barraNivel.style.width = '0%';
+				detalheNivel.textContent = '';
+			}
+		},
+		nivelAuxiliar(m) {
+			const pct = Math.round(fracaoDoMedidor(m.pico) * 100);
+			barraNivel.style.width = `${pct}%`;
+			medidor.setAttribute('aria-valuenow', String(pct));
+			detalheNivel.textContent = `buffer ${m.bufferMs} ms${m.engasgos ? ` · ${m.engasgos} engasgo(s)` : ''}`;
+		},
+		valoresAuxiliar(codigo, atrasoMs) {
+			campoCodigo.value = codigo;
+			atraso.value = String(atrasoMs);
+			valorAtraso.textContent = `${atraso.value} ms`;
+		},
+		modoEco(ativo, texto = TEXTO_SALA.eco_assistir) {
 			eco = ativo;
+			textoEco = texto;
 			for (const v of visoes.values()) {
+				v.avisoEco.textContent = texto;
 				if (ativo && v.video.srcObject && !v.video.muted) {
 					// Já estava tocando com som: silencia agora, senão volta para a minha transmissão.
 					v.video.muted = true;

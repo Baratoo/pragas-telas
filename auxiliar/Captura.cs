@@ -2,7 +2,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
-namespace PrototipoAudio;
+namespace PragasAuxiliar;
 
 enum Modo { Incluir = 0, Excluir = 1 }
 
@@ -60,20 +60,99 @@ static class Captura
         return (IAudioClient)aoAtivar.Interface!;
     }
 
-    public static void Rodar(uint pidAlvo, string nomeAlvo, Modo modo, int segundos, string arquivo)
+    /// <summary>Ativa e inicializa o cliente de captura (PCM 16 bits estéreo 48 kHz) com evento.</summary>
+    static (IAudioClient cliente, IAudioCaptureClient leitor) Abrir(uint pid, Modo modo, AutoResetEvent evento)
     {
-        var cliente = Ativar(pidAlvo, modo);
+        var cliente = Ativar(pid, modo);
         var formato = new WaveFormatEx
         {
             Tag = 1, Canais = 2, AmostrasPorSegundo = TAXA, BitsPorAmostra = 16,
             AlinhamentoBloco = BYTES_POR_QUADRO, BytesPorSegundo = TAXA * BYTES_POR_QUADRO,
         };
         FalhaApi.Conferir(cliente.Initialize(0 /* SHARED */, FLAGS, 0, 0, ref formato, IntPtr.Zero), "IAudioClient.Initialize");
-        using var evento = new AutoResetEvent(false);
         FalhaApi.Conferir(cliente.SetEventHandle(evento.SafeWaitHandle.DangerousGetHandle()), "SetEventHandle");
         var iid = typeof(IAudioCaptureClient).GUID;
         FalhaApi.Conferir(cliente.GetService(ref iid, out var servico), "GetService(IAudioCaptureClient)");
-        var leitor = (IAudioCaptureClient)servico!;
+        return (cliente, (IAudioCaptureClient)servico!);
+    }
+
+    /// <summary>
+    /// Captura contínua para o site: entrega pacotes PCM s16le estéreo de 48 kHz até `parar`.
+    /// Sem ninguém tocando, o Windows não manda pacotes: preenche o buraco com silêncio, para o
+    /// relógio do site seguir estável. Só preenche durante a falta de dados (nunca no meio do som).
+    /// </summary>
+    public static void Transmitir(uint pid, Modo modo, Action<byte[]> entregar, CancellationToken parar)
+    {
+        using var evento = new AutoResetEvent(false);
+        var (cliente, leitor) = Abrir(pid, modo, evento);
+        try
+        {
+            FalhaApi.Conferir(cliente.Start(), "IAudioClient.Start");
+            var relogio = Stopwatch.StartNew();
+            var fimDosDados = TimeSpan.Zero;
+            while (!parar.IsCancellationRequested)
+            {
+                evento.WaitOne(10);
+                var recebeu = false;
+                while (true)
+                {
+                    FalhaApi.Conferir(leitor.GetNextPacketSize(out var pendentes), "GetNextPacketSize");
+                    if (pendentes == 0) break;
+                    FalhaApi.Conferir(leitor.GetBuffer(out var dados, out var quadros, out var flags, out _, out _), "GetBuffer");
+                    var pacote = new byte[(int)quadros * BYTES_POR_QUADRO];
+                    if ((flags & 2 /* AUDCLNT_BUFFERFLAGS_SILENT */) == 0) Marshal.Copy(dados, pacote, 0, pacote.Length);
+                    FalhaApi.Conferir(leitor.ReleaseBuffer(quadros), "ReleaseBuffer");
+                    entregar(pacote);
+                    recebeu = true;
+                }
+                var agora = relogio.Elapsed;
+                if (recebeu) fimDosDados = agora;
+                else if (agora - fimDosDados > TimeSpan.FromMilliseconds(30))
+                {
+                    var quadros = (int)((agora - fimDosDados).TotalSeconds * TAXA);
+                    entregar(new byte[quadros * BYTES_POR_QUADRO]);
+                    fimDosDados += TimeSpan.FromSeconds(quadros / (double)TAXA);
+                }
+            }
+        }
+        finally
+        {
+            cliente.Stop();
+            Marshal.ReleaseComObject(leitor);
+            Marshal.ReleaseComObject(cliente);
+        }
+    }
+
+    /// <summary>Tom de teste (440 Hz, -20 dB, alternando os canais a cada segundo), sem WASAPI. Para testes.</summary>
+    public static void Tom(Action<byte[]> entregar, CancellationToken parar)
+    {
+        var relogio = Stopwatch.StartNew();
+        long enviados = 0;
+        while (!parar.IsCancellationRequested)
+        {
+            Thread.Sleep(10);
+            var devidos = (long)(relogio.Elapsed.TotalSeconds * TAXA);
+            var n = (int)(devidos - enviados);
+            if (n <= 0) continue;
+            var pacote = new byte[n * BYTES_POR_QUADRO];
+            var amostras = MemoryMarshal.Cast<byte, short>(pacote.AsSpan());
+            for (var i = 0; i < n; i++)
+            {
+                var t = enviados + i;
+                var valor = (short)(Math.Sin(2 * Math.PI * 440 * t / TAXA) * 3277);
+                var esquerdo = t / TAXA % 2 == 0;
+                amostras[2 * i] = esquerdo ? valor : (short)0;
+                amostras[2 * i + 1] = esquerdo ? (short)0 : valor;
+            }
+            enviados += n;
+            entregar(pacote);
+        }
+    }
+
+    public static void Rodar(uint pidAlvo, string nomeAlvo, Modo modo, int segundos, string arquivo)
+    {
+        using var evento = new AutoResetEvent(false);
+        var (cliente, leitor) = Abrir(pidAlvo, modo, evento);
 
         using var wav = new EscritorWav(arquivo, TAXA);
         var cancelado = false;

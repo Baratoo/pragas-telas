@@ -1,5 +1,7 @@
 // Textos da interface (pt-BR).
 import type { CodigoErro } from '../../compartilhado/protocolo';
+import type { EstadoAuxiliar } from '../auxiliar/conexao';
+import type { InfoAuxiliar } from '../auxiliar/protocolo';
 
 export const TEXTO_ERRO: Record<CodigoErro, string> = {
 	mensagem_invalida: 'Algo deu errado na comunicação. Tente de novo.',
@@ -27,9 +29,40 @@ export const TEXTO_CAPTURA = {
 	parou_navegador: 'Você parou de compartilhar.',
 } as const;
 
+// ---------- Auxiliar de áudio (fase 2, etapa 1) ----------
+export const TEXTO_AUXILIAR = {
+	sem_codigo: 'Abra o auxiliar no PC e digite o código que aparece na janela dele.',
+	conectando: 'Procurando o auxiliar… Se o navegador perguntar sobre acessar a rede local, clique em Permitir.',
+	reconectando: 'O auxiliar desconectou. Tentando de novo… (enquanto isso, sua transmissão vai sem som)',
+	nao_encontrado: 'Auxiliar não encontrado. Abra o programa no PC; o site tenta de novo sozinho. Se o navegador perguntou sobre a rede local, clique em Permitir.',
+	bloqueado: 'O navegador bloqueou o acesso ao auxiliar. Clique no ícone ao lado do endereço, permita "Rede local" (ou "Dispositivos locais") e recarregue a página.',
+	codigo_incorreto: 'Código incorreto. Confira o código na janela do auxiliar: ele muda cada vez que o auxiliar abre.',
+	em_outra_aba: 'O auxiliar está conectado em outra aba. Clique em Conectar para trazê-lo para esta.',
+	versao_incompativel: 'Este auxiliar é de outra versão do site. Baixe a versão nova.',
+	conectado_tom: 'Conectado (tom de teste).',
+	conectado_sem_discord: 'Conectado. O Discord está fechado: vai o som do PC inteiro.',
+	falha_captura: 'O auxiliar não conseguiu capturar o som e está tentando de novo.',
+	auxiliar_ausente: 'O auxiliar não está conectado: usando o áudio do navegador.',
+	auxiliar_ausente_sem_audio: 'O auxiliar não está conectado: sua tela vai sem som.',
+} as const;
+
+/** Texto do estado do auxiliar, com o que ele está excluindo quando conectado. */
+export function textoEstadoAuxiliar(estado: EstadoAuxiliar, info: InfoAuxiliar | null, erroCaptura: string | null): string {
+	// O painel só aparece com "Auxiliar" escolhido: desligado = ainda não tentou.
+	if (estado === 'desligado') return TEXTO_AUXILIAR.sem_codigo;
+	if (estado !== 'conectado') return TEXTO_AUXILIAR[estado];
+	if (erroCaptura) return TEXTO_AUXILIAR.falha_captura;
+	if (info?.fonte === 'tom') return TEXTO_AUXILIAR.conectado_tom;
+	if (!info) return 'Conectado.';
+	if (!info.excluindo) return TEXTO_AUXILIAR.conectado_sem_discord;
+	const nome = info.excluindo.replace(/\.exe$/i, '');
+	return info.discords > 1 ? `Conectado: som do PC sem o ${nome} (há ${info.discords} Discords abertos; só este fica de fora).` : `Conectado: som do PC sem o ${nome}.`;
+}
+
 // ---------- Sala (etapa 7) ----------
 export const TEXTO_SALA = {
 	eco_assistir: 'Você está compartilhando a tela inteira com áudio. O som que você assistir volta para os outros.',
+	eco_auxiliar: 'O auxiliar manda o som deste navegador também: o que você assistir volta para os outros.',
 	vazio_titulo: 'Ninguém está compartilhando ainda.',
 	vazio_compartilhar: 'Clique em "Compartilhar tela" para mostrar a sua. Quando alguém transmitir, aparece aqui.',
 	vazio_assistir: 'Quando alguém compartilhar a tela, ela aparece aqui.',

@@ -1,15 +1,22 @@
 using System.Text;
 
-namespace PrototipoAudio;
+namespace PragasAuxiliar;
 
 static class Programa
 {
     const string USO = """
         Uso:
-          prototipo-audio listar                      apps com sessão de áudio
-          prototipo-audio excluir [--pid N]           grava tudo MENOS o Discord (ou o PID dado)
-          prototipo-audio incluir [--pid N]           grava SÓ o app escolhido
-        Opção: --segundos N (padrão 20)
+          pragas-auxiliar [servir] [opções]            servidor local para o site (padrão)
+            --porta N        porta em 127.0.0.1 (padrão 47913)
+            --dev            aceita também o site local (http://localhost:8787)
+            --origem URL     aceita mais um site (ex.: https://outro.workers.dev); pode repetir
+            --token CODIGO   usa este código em vez de sortear um (testes e etapa 2)
+            --tom            manda um tom de teste em vez do som do PC
+        Diagnóstico (gravam um WAV nesta pasta):
+          pragas-auxiliar listar                      apps com sessão de áudio
+          pragas-auxiliar excluir [--pid N]           grava tudo MENOS o Discord (ou o PID dado)
+          pragas-auxiliar incluir [--pid N]           grava SÓ o app escolhido
+          Opção: --segundos N (padrão 20)
         """;
 
     [MTAThread]
@@ -18,13 +25,66 @@ static class Programa
         Console.OutputEncoding = Encoding.UTF8;
         try
         {
-            return Executar(args);
+            return args.Length == 0 || args[0].StartsWith("--") || args[0] == "servir" ? Servir(args) : Executar(args);
         }
         catch (FalhaApi e)
         {
             Explicar(e);
             return 1;
         }
+    }
+
+    static int Servir(string[] args)
+    {
+        var porta = Servidor.PORTA_PADRAO;
+        string? token = null;
+        bool dev = false, tom = false;
+        var extras = new List<string>();
+        for (var i = args.FirstOrDefault() == "servir" ? 1 : 0; i < args.Length; i++)
+        {
+            var valor = i + 1 < args.Length ? args[i + 1] : "";
+            switch (args[i])
+            {
+                case "--dev": dev = true; break;
+                case "--tom": tom = true; break;
+                case "--porta" when int.TryParse(valor, out var p) && p is > 1024 and < 65536: porta = p; i++; break;
+                case "--token" when Codigo.Valido(valor): token = valor; i++; break;
+                case "--origem" when Handshake.OrigemValida(valor): extras.Add(valor); i++; break;
+                default:
+                    Console.WriteLine($"Opção inválida: {args[i]}\n\n{USO}");
+                    return 2;
+            }
+        }
+        var origens = new HashSet<string>(Handshake.ORIGENS_PRODUCAO, StringComparer.Ordinal);
+        if (dev) origens.UnionWith(Handshake.ORIGENS_DEV);
+        origens.UnionWith(extras);
+
+        using var fim = new CancellationTokenSource();
+        Console.CancelKeyPress += (_, e) =>
+        {
+            e.Cancel = true;
+            fim.Cancel();
+        };
+        Console.WriteLine($"Pragas Telas: auxiliar de áudio (Windows {Versao()})");
+        Console.WriteLine("Mande o som do PC, MENOS o Discord, para a sua transmissão. Ctrl+C fecha.");
+        try
+        {
+            new Servidor(new Config(porta, token, origens, tom), Registrar).Rodar(fim.Token).GetAwaiter().GetResult();
+        }
+        catch (PortaIndisponivel e)
+        {
+            Console.WriteLine($"Não deu para abrir a porta {e.Porta}: {e.Message}.");
+            return 1;
+        }
+        Console.WriteLine("Auxiliar fechado.");
+        return 0;
+    }
+
+    static readonly object travaLog = new();
+
+    static void Registrar(string texto)
+    {
+        lock (travaLog) Console.WriteLine(texto.Length == 0 ? "" : $"[{DateTime.Now:HH:mm:ss}] {texto}");
     }
 
     static int Executar(string[] args)
@@ -104,7 +164,7 @@ static class Programa
     static string PastaPrototipo()
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
-            if (File.Exists(Path.Combine(d.FullName, "prototipo-audio.csproj"))) return d.FullName;
+            if (File.Exists(Path.Combine(d.FullName, "pragas-auxiliar.csproj"))) return d.FullName;
         return Environment.CurrentDirectory;
     }
 

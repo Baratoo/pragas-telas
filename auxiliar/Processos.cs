@@ -1,7 +1,7 @@
 // Árvore de processos e sessões de áudio (quem está tocando som).
 using System.Runtime.InteropServices;
 
-namespace PrototipoAudio;
+namespace PragasAuxiliar;
 
 record Processo(uint Pid, uint PidPai, string Nome);
 
@@ -32,6 +32,20 @@ static class Processos
     {
         bool Mesmo(Processo p) => p.Nome.Equals(nome, StringComparison.OrdinalIgnoreCase);
         return todos.Values.Where(p => Mesmo(p) && !(todos.TryGetValue(p.PidPai, out var pai) && Mesmo(pai))).ToList();
+    }
+
+    public static readonly string[] NOMES_DISCORD = ["Discord.exe", "DiscordPTB.exe", "DiscordCanary.exe"];
+
+    /// <summary>
+    /// O Discord a excluir: a raiz da árvore de processos. Com mais de um aberto (ex.: Discord e PTB),
+    /// prefere o que tem sessão de áudio na árvore, porque o loopback exclui uma árvore só.
+    /// </summary>
+    public static (Processo? escolhido, int abertos) Discord(Dictionary<uint, Processo> todos)
+    {
+        var raizes = NOMES_DISCORD.SelectMany(n => Raizes(todos, n)).OrderBy(p => p.Pid).ToList();
+        if (raizes.Count <= 1) return (raizes.FirstOrDefault(), raizes.Count);
+        var comSom = Sessoes.Listar(todos).Select(s => s.Pid).ToHashSet();
+        return (raizes.FirstOrDefault(r => Arvore(todos, r.Pid).Overlaps(comSom)) ?? raizes[0], raizes.Count);
     }
 
     /// <summary>A raiz e todos os descendentes.</summary>

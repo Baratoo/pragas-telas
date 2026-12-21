@@ -757,3 +757,27 @@ body {
 		align-items: stretch;
 	}
 }
+
+/* ---------- Números do envio e aviso de sobrecarga (na faixa de quem compartilha) ---------- */
+.aviso-sobrecarga,
+.detalhes-envio {
+	flex-basis: 100%;
+	margin: 0;
+	font-size: 0.85rem;
+}
+
+.aviso-sobrecarga {
+	font-weight: 600;
+	color: var(--cor-dourado);
+}
+
+.detalhes-envio summary {
+	cursor: pointer;
+	color: var(--cor-texto-2);
+}
+
+.detalhes-envio ul {
+	margin: 6px 0 0;
+	padding-left: 18px;
+	overflow-wrap: anywhere;
+}

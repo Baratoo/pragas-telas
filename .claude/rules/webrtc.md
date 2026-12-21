@@ -8,7 +8,8 @@ paths:
 - Todo o código de rede fica aqui, atrás da interface `Transporte`. A UI nunca usa `RTCPeerConnection` direto.
 - Captura só com `navigator.mediaDevices.getDisplayMedia(...)`, chamada a partir de um clique. **Áudio apenas da transmissão, nunca microfone.**
 - `getUserMedia` é proibido (nem microfone, nem câmera).
-- Com "Incluir áudio": `audio: { suppressLocalAudioPlayback: false }`, `systemAudio: "include"`. Sem: `audio: false`.
+- Com "Incluir áudio": `audio: { suppressLocalAudioPlayback: false }`, `systemAudio: "include"`, mais `windowAudio: "window"` e `restrictOwnAudio: true` quando detectados. Sem: `audio: false`. Nunca `windowAudio: "exclude"` com `systemAudio: "include"`.
+- Vídeo: só `frameRate: { ideal: 60 }`; nunca largura ou altura (borra).
 - Nunca assumir que veio áudio: checar `stream.getAudioTracks().length` e enviar `compartilhando {ativo, audio}` com o valor real.
 - Aviso de eco quando `videoTrack.getSettings().displaySurface === "monitor"` e há faixa de áudio.
 - Tratar `NotAllowedError` (usuário cancelou: volta ao estado normal sem erro feio) e o evento `ended` da faixa de vídeo (parou pelo botão do navegador → `compartilhando {ativo:false, audio:false}`).
@@ -17,7 +18,7 @@ paths:
 - Candidatos ICE que chegam antes da descrição remota vão para uma fila.
 - Até a etapa 8, `iceServers` é só `stun:stun.cloudflare.com:3478` (constante em `main.ts`). Depois, sempre de `GET /api/ice`. Nunca colocar credencial TURN no código.
 - Fechar uma conexão nunca para a captura local; ela é parada por quem a controla (`Captura`).
-- Qualidade: `videoTrack.contentHint = "detail"` (texto) ou `"motion"` (jogo), mais limites por espectador
+- Qualidade: `videoTrack.contentHint = "detail"` (texto) ou `"motion"` (jogo e máximo), mais limites por espectador
   via `setParameters` (perfis em `rtc/qualidade.ts`, que é a fonte única dos números).
 - Fechar a conexão e liberar recursos em `fim_assistir`, na saída da sala ou com `ao_vivo:false`.
 - Testável: lógica de estado em funções puras, com testes em `tests/`.

@@ -1,11 +1,11 @@
-// Qualidade da transmissão escolhida por quem compartilha: "texto" (nitidez) ou "jogo" (fluidez).
+// Qualidade escolhida por quem compartilha: "texto" (nitidez), "jogo" (fluidez) ou "maximo" (60 fps).
 // - contentHint na faixa de vídeo (MDN: "detail" = detalhes importam; "motion" = movimento importa).
 // - Limites POR ESPECTADOR em cada RTCRtpSender (setParameters): teto de bitrate e de fps.
 //   A resolução é a da captura (só 4K é reduzida para 1440p). Em mesh, quem compartilha envia
 //   uma cópia para cada espectador; os tetos são máximos, e cada conexão se ajusta à banda real.
 // Sem dependência direta do navegador: testável com objetos simulados.
 
-export type Qualidade = 'texto' | 'jogo';
+export type Qualidade = 'texto' | 'jogo' | 'maximo';
 
 export type Perfil = {
 	contentHint: 'detail' | 'motion';
@@ -16,6 +16,8 @@ export type Perfil = {
 	alturaMax: number;
 	/** o que sacrificar quando a rede aperta: sempre o fps, nunca a resolução */
 	degradationPreference: 'maintain-resolution';
+	/** prefere um codec com codificação em hardware, se o navegador tiver (codecs.ts) */
+	preferirHardware: boolean;
 };
 
 // Regressão da etapa 7 (medida no Edge, 1080p em movimento): "motion" com
@@ -25,15 +27,22 @@ export type Perfil = {
 // resolução da captura nos dois modos (maintain-resolution) e tetos de alguns Mbps.
 export const PERFIS: Record<Qualidade, Perfil> = {
 	// Texto, código, planilha: 15 fps, nitidez máxima.
-	texto: { contentHint: 'detail', maxBitrate: 3_000_000, maxFramerate: 15, alturaMax: 1440, degradationPreference: 'maintain-resolution' },
+	texto: { contentHint: 'detail', maxBitrate: 3_000_000, maxFramerate: 15, alturaMax: 1440, degradationPreference: 'maintain-resolution', preferirHardware: false },
 	// Jogo, vídeo: 30 fps com mais banda; "motion" ajusta o codificador para movimento.
-	jogo: { contentHint: 'motion', maxBitrate: 5_000_000, maxFramerate: 30, alturaMax: 1440, degradationPreference: 'maintain-resolution' },
+	jogo: { contentHint: 'motion', maxBitrate: 5_000_000, maxFramerate: 30, alturaMax: 1440, degradationPreference: 'maintain-resolution', preferirHardware: false },
+	// Máximo: 60 fps, para PC com placa de vídeo e upload folgado (10 Mbps POR espectador).
+	maximo: { contentHint: 'motion', maxBitrate: 10_000_000, maxFramerate: 60, alturaMax: 1440, degradationPreference: 'maintain-resolution', preferirHardware: true },
 };
+
+/** "~10 Mbps por pessoa": upload que o preset pode usar para cada espectador. */
+export function estimativaUpload(q: Qualidade): string {
+	return `~${(PERFIS[q].maxBitrate / 1e6).toLocaleString('pt-BR')} Mbps por pessoa`;
+}
 
 export const QUALIDADE_PADRAO: Qualidade = 'jogo';
 
 export function ehQualidade(v: unknown): v is Qualidade {
-	return v === 'texto' || v === 'jogo';
+	return v === 'texto' || v === 'jogo' || v === 'maximo';
 }
 
 /** Quanto reduzir a resolução para não passar de `alturaMax` (nunca menos que 1, regra da MDN). */

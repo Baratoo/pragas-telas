@@ -4,8 +4,10 @@
 import './ui/tema.css';
 import './ui/estilo.css';
 import type { IdSala, MsgLobby, SalaLobby } from '../compartilhado/protocolo';
-import { Captura, capacidade, type DispositivosMidia, type ResultadoCaptura } from './captura';
+import { Captura, capacidade, detectarSuporteAudio, type DispositivosMidia, type ResultadoCaptura } from './captura';
 import { Conexao } from './conexao';
+import { detectarCodecEficiente } from './rtc/codecs';
+import { textoEstatistica, textoSobrecarga, VigiaSobrecarga } from './rtc/estatisticas';
 import { TransporteP2P, type ConexaoPar } from './rtc/p2p';
 import type { Transporte } from './rtc/transporte';
 import { ehQualidade, QUALIDADE_PADRAO, type Qualidade } from './rtc/qualidade';
@@ -56,7 +58,7 @@ const lobby = criarTelaLobby((sala) => pedirSala(sala));
 
 // mediaDevices não existe fora de contexto seguro (HTTP sem localhost); o lib.dom não tipa isso.
 const dispositivos = navigator.mediaDevices as unknown as DispositivosMidia | undefined;
-const captura = new Captura(dispositivos);
+const captura = new Captura(dispositivos, detectarSuporteAudio(dispositivos));
 const cap = capacidade(dispositivos);
 // Celular só assiste (docs/DECISOES.md): tela de toque sem mouse esconde o botão,
 // mesmo onde getDisplayMedia existe (iOS 27+, a testar depois).
@@ -68,10 +70,20 @@ let salaDaCaptura: IdSala | null = null;
 
 /** Etapa 5: só STUN. Na etapa 8 os iceServers passam a vir de GET /api/ice (com TURN). */
 const ICE_SERVERS: RTCIceServer[] = [{ urls: 'stun:stun.cloudflare.com:3478' }];
+/** Codec com codificação em hardware (só o preset Máximo usa). null: fica o padrão do navegador. */
+let codecEficiente: string | null = null;
+void detectarCodecEficiente(navigator.mediaCapabilities).then((mime) => {
+	codecEficiente = mime;
+	console.info('[codec] codificação em hardware:', mime ?? 'não detectada (codecs no padrão do navegador)');
+});
 const transporte: Transporte = new TransporteP2P({
 	enviar: (m) => conexao.enviar(m),
 	criarConexao: (config) => new RTCPeerConnection(config) as unknown as ConexaoPar,
 	iceServers: ICE_SERVERS,
+	codecEficiente: () => {
+		const codecs = codecEficiente ? RTCRtpReceiver.getCapabilities('video')?.codecs : undefined;
+		return codecEficiente && codecs ? { mime: codecEficiente, codecs } : null;
+	},
 });
 /** Sala cujas conexões estão abertas: mudou de sala → fecha tudo. */
 let salaDaRede: IdSala | null = null;
@@ -138,11 +150,27 @@ const sala = criarTelaSala(
 	cap,
 );
 
-// ---------- qualidade ("texto" ou "jogo"), lembrada no navegador ----------
+// ---------- números reais do envio, por espectador, e aviso de sobrecarga ----------
+const vigia = new VigiaSobrecarga();
+function limparMedicao(): void {
+	vigia.zerar();
+	sala.sobrecarga(null);
+}
+async function medirEnvio(): Promise<void> {
+	const leituras = salaDaCaptura === null ? new Map<string, never>() : await transporte.estatisticas();
+	sala.detalhes([...leituras].map(([id, e]) => ({ id, texto: textoEstatistica(e) })));
+	for (const [id, e] of leituras) console.debug('[envio]', id, e);
+	const causa = vigia.avaliar(leituras, performance.now());
+	sala.sobrecarga(causa && textoSobrecarga(causa, transporte.qualidadeAtual()));
+}
+setInterval(() => void medirEnvio(), 2000);
+
+// ---------- qualidade (preset), lembrada no navegador ----------
 const CHAVE_QUALIDADE = 'pragas-telas:qualidade';
 function definirQualidade(q: Qualidade): void {
 	transporte.definirQualidade(q); // vale na hora para quem já assiste
 	sala.qualidade(q);
+	limparMedicao();
 }
 {
 	let salva: string | null = null;

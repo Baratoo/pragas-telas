@@ -51,6 +51,12 @@ class PCFalsa implements ConexaoPar {
 	getSenders() {
 		return this.emissores;
 	}
+	getTransceivers() {
+		return this.emissores.map((sender) => ({ sender }));
+	}
+	async getStats() {
+		return new Map<string, unknown>();
+	}
 	async setLocalDescription() {
 		const type: RTCSdpType = this.remoteDescription?.type === 'offer' ? 'answer' : 'offer';
 		this.localDescription = { type, sdp: `sdp-${type}` };

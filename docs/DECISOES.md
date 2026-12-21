@@ -70,7 +70,7 @@ Confira de novo antes de mudanças grandes, porque os planos mudam.
     superfície escolhida tiver áudio e o usuário marcar "compartilhar áudio". Senão a promise
     resolve **sem erro e sem faixa de áudio**, então é preciso checar `stream.getAudioTracks().length`.
   - `systemAudio: "include" | "exclude"` (Chrome 105+, padrão "include"): é só uma dica.
-  - `windowAudio: "exclude" | "system"` (Chrome 141+, parcial; padrão "system"; o Chrome não aceita "window").
+  - `windowAudio`: ver 6d.
   - `audio: { suppressLocalAudioPlayback: false }` (experimental): `true` silenciaria o som local
     de quem compartilha, o que não queremos. Fica `false`.
 - Onde o Chrome captura áudio (nota do BCD): "On Windows and ChromeOS, the entire system audio can be
@@ -85,7 +85,7 @@ Confira de novo antes de mudanças grandes, porque os planos mudam.
      e o app pede só vídeo (`audio: false`);
   2. **depois:** se pediu áudio e `getAudioTracks().length === 0`, avisa: "Sem áudio. Marque
      'Compartilhar áudio do sistema' ou escolha uma aba."
-- Opções enviadas: `video: true`, `audio: { suppressLocalAudioPlayback: false }` (ou `false`),
+- Opções enviadas (mais as da seção 6d): `video: { frameRate: { ideal: 60 } }`, `audio: { suppressLocalAudioPlayback: false }` (ou `false`),
   `systemAudio: "include"` (ou `"exclude"` sem áudio), `selfBrowserSurface: "exclude"`,
   `surfaceSwitching: "include"`, `monitorTypeSurfaces: "include"`. Opções desconhecidas são ignoradas
   por Firefox e Safari.
@@ -146,6 +146,39 @@ Confira de novo antes de mudanças grandes, porque os planos mudam.
 - **HTTPS:** o próprio app troca `http://` por `https://` ao abrir, sem custo de Worker.
   Localhost e IPs ficam em http, para o dev. O `wrangler.jsonc` fixa `workers_dev: true` e
   `preview_urls: false`.
+
+## 6d. Áudio de janela e preset Máximo (2026-12-21)
+- **Opções novas do áudio:** `windowAudio: "window"` (só o som da janela) e `restrictOwnAudio: true`
+  (tira da captura o som da própria página). Nunca `windowAudio: "exclude"` com `systemAudio: "include"`.
+  - Detecção ao abrir a página, sem seletor: `restrictOwnAudio` por `getSupportedConstraints()`;
+    `windowAudio` por um getter numa chamada com `video: false`, que é sempre recusada.
+  - Se o navegador recusar as opções com `TypeError`, o app tenta uma vez com as antigas.
+  - **Limite em aberto:** a tabela da MDN (BCD, lida em 2026-12-21) diz que Chrome e Edge aceitam
+    só `"exclude"` e `"system"`, **não** `"window"`, com `"system"` como padrão. O Edge 159 e o Opera GX 141
+    aceitaram `"window"` sem erro, mas isso não prova que respeitam: a janela **pode** sair com o som
+    do sistema inteiro (com a call). Só o roteiro manual de docs/TESTES.md responde. Aba é a opção segura.
+- **Máximo:** `motion`, 60 fps, teto de 10 Mbps por espectador, resolução da captura (4K → 1440p),
+  `maintain-resolution`. Com 5 espectadores, são até 50 Mbps de upload. O padrão continua Jogo.
+- **Captura:** pede `frameRate: { ideal: 60 }` em todos os presets (o limite de cada um é do emissor),
+  para trocar de preset sem escolher a tela de novo. Largura e altura nunca são pedidas.
+- **Codec em hardware, só no Máximo:** `mediaCapabilities.encodingInfo` (tipo `webrtc`) em 1080p60.
+  - Ordem: H.264, AV1, VP9. Só vale se o navegador responder `powerEfficient` para o codec e **não** para
+    VP8 (se disser "sim" para tudo, a resposta não é confiável). Sem certeza, os codecs não mudam.
+  - `setCodecPreferences` só reordena; os outros codecs ficam como reserva.
+  - A pergunta usa H.264 High 4.2, e o perfil negociado pode ser outro. A prova é o
+    `encoderImplementation` nos detalhes da transmissão.
+  - Entrar ou sair do Máximo refaz as conexões: o espectador vê um corte breve.
+- **Detalhes e aviso:** `getStats` a cada 2 s, por espectador. Limitação por `cpu` ou `bandwidth` por mais
+  de 5 s mostra o aviso.
+- **Medido** no Edge 159 sem janela (Ryzen 5 5600, RTX 5060 Ti), 1080p60 sintético com movimento, 1 espectador.
+  A CPU é do navegador inteiro: gera o vídeo, envia **e** assiste no mesmo PC.
+
+  | Preset | Codificador | fps | Mbps | CPU do PC |
+  |---|---|---|---|---|
+  | (sem espectador) | nenhum | | | 3,0% |
+  | Jogo | VP8, software | 29,9 | 5,0 | 9,6% |
+  | Máximo | H.264, hardware (NVIDIA) | 57,0 | 3,5 | 5,2% |
+  | Máximo sem hardware detectado | VP8, software | 55,8 | 10,0 | 14,7% |
 
 ## 8b. Senha do servidor e Origin (etapa 6, 2026-12-19)
 - **Onde fica a senha.** O secret `SENHA_SERVIDOR` fica no `.dev.vars` local ou é definido com

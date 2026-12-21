@@ -17,7 +17,7 @@ export const TEXTO_ERRO: Record<CodigoErro, string> = {
 export const TEXTO_CAPTURA = {
 	sem_audio: "Sem áudio. Marque 'Compartilhar áudio do sistema' ou escolha uma aba.",
 	audio_sem_suporte: 'Compartilhar com áudio só funciona no Chrome/Edge do computador. Sua tela vai sem som.',
-	eco: 'Tela inteira com áudio: vai junto todo o som do computador, inclusive a voz da call (quem estiver na call ouve a própria voz) e o som das transmissões que você assistir. Prefira compartilhar uma aba ou janela.',
+	eco: 'Tela inteira inclui o áudio da call (eco). Para compartilhar com som, escolha uma janela ou uma aba.',
 	sem_suporte: 'Compartilhar tela exige Chrome ou Edge no computador. Você ainda pode assistir às telas dos outros.',
 	cancelado: 'Compartilhamento cancelado.',
 	clique_de_novo: 'Clique de novo em "Compartilhar tela".',

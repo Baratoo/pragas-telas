@@ -12,8 +12,11 @@
  * Navegadores ignoram membros que não conhecem (Firefox/Safari ignoram os do Chrome).
  */
 export type OpcoesCaptura = {
-	video: true;
-	audio: false | { suppressLocalAudioPlayback: false };
+	/** Só o fps. NUNCA pedir largura ou altura aqui, porque restringir a captura borra a imagem (regressão da etapa 7). */
+	video: { frameRate: { ideal: 60 } };
+	audio: false | { suppressLocalAudioPlayback: false; restrictOwnAudio?: true };
+	/** Só o áudio da janela escolhida (sem a call). Ausente quando o navegador não conhece a opção. */
+	windowAudio?: 'window' | 'exclude';
 	/** Chrome 105+: oferece o áudio do sistema ao compartilhar a tela inteira. */
 	systemAudio: 'include' | 'exclude';
 	/** Chrome 112+: tira a própria aba do app da lista (evita o "espelho infinito"). */
@@ -40,6 +43,10 @@ export type Capacidade = {
 	audio: boolean;
 };
 
+/** Recursos de áudio que nem todo navegador tem (ver detectarSuporteAudio). */
+export type SuporteAudio = { windowAudio: boolean; restrictOwnAudio: boolean };
+export const SEM_SUPORTE_AUDIO: SuporteAudio = { windowAudio: false, restrictOwnAudio: false };
+
 export type AvisoCaptura = 'sem_audio' | 'audio_sem_suporte' | 'eco';
 
 export type ResultadoCaptura =
@@ -60,12 +67,45 @@ export function capacidade(md: DispositivosMidia | undefined): Capacidade {
 	return { tela, audio };
 }
 
-/** Opções da captura. Com áudio: só o da transmissão, tocando normalmente para quem compartilha. */
-export function opcoesCaptura(incluirAudio: boolean): OpcoesCaptura {
+/**
+ * Descobre os recursos de áudio, sem abrir o seletor. Chame ao carregar a página, fora de clique.
+ * - restrictOwnAudio é uma restrição: aparece em getSupportedConstraints().
+ * - windowAudio é uma OPÇÃO do getDisplayMedia: não aparece lá. O navegador lê só as opções que
+ *   conhece, então um getter mostra se ela existe. `video: false` faz a chamada ser sempre recusada.
+ */
+export function detectarSuporteAudio(md: DispositivosMidia | undefined): SuporteAudio {
+	const suporte = { ...SEM_SUPORTE_AUDIO };
+	try {
+		suporte.restrictOwnAudio = md?.getSupportedConstraints?.().restrictOwnAudio === true;
+		const sonda = {
+			video: false,
+			get windowAudio() {
+				suporte.windowAudio = true;
+				return undefined;
+			},
+		};
+		md?.getDisplayMedia?.(sonda as unknown as OpcoesCaptura).then(
+			(s) => s.getTracks().forEach((t) => t.stop()),
+			() => {}, // recusa esperada
+		);
+	} catch {
+		// sem suporte: segue o comportamento antigo
+	}
+	return suporte;
+}
+
+/**
+ * Opções da captura. Com áudio: só o da transmissão, tocando normalmente para quem compartilha.
+ * windowAudio e systemAudio andam juntos: nunca "exclude" com "include".
+ * O fps pedido é sempre 60 (o limite de cada preset é do emissor), para trocar de preset sem recapturar.
+ */
+export function opcoesCaptura(incluirAudio: boolean, suporte: SuporteAudio = SEM_SUPORTE_AUDIO): OpcoesCaptura {
 	return {
-		video: true,
+		video: { frameRate: { ideal: 60 } },
 		// suppressLocalAudioPlayback: false = quem compartilha continua ouvindo o som da aba.
-		audio: incluirAudio ? { suppressLocalAudioPlayback: false } : false,
+		// restrictOwnAudio: tira da captura o som tocado por esta própria página.
+		audio: incluirAudio ? { suppressLocalAudioPlayback: false, ...(suporte.restrictOwnAudio && { restrictOwnAudio: true as const }) } : false,
+		...(suporte.windowAudio && { windowAudio: incluirAudio ? ('window' as const) : ('exclude' as const) }),
 		systemAudio: incluirAudio ? 'include' : 'exclude',
 		selfBrowserSurface: 'exclude',
 		surfaceSwitching: 'include',
@@ -97,9 +137,11 @@ export class Captura {
 	private geracao = 0;
 	private aoTerminar: (() => void) | null = null;
 	private readonly md: DispositivosMidia | undefined;
+	private readonly suporte: SuporteAudio;
 
-	constructor(md: DispositivosMidia | undefined) {
+	constructor(md: DispositivosMidia | undefined, suporte: SuporteAudio = SEM_SUPORTE_AUDIO) {
 		this.md = md;
+		this.suporte = suporte;
 	}
 
 	get ativa(): boolean {
@@ -120,7 +162,7 @@ export class Captura {
 
 		let stream: MediaStream;
 		try {
-			stream = await this.md.getDisplayMedia(opcoesCaptura(pedirAudio));
+			stream = await this.pedirTela(this.md.getDisplayMedia.bind(this.md), pedirAudio);
 		} catch (e) {
 			return this.traduzirErro(e);
 		}
@@ -138,7 +180,10 @@ export class Captura {
 		}
 		// Nunca assumir que veio áudio: conferir a faixa de verdade.
 		const veioAudio = stream.getAudioTracks().length > 0;
-		const superficie = video.getSettings().displaySurface;
+		const cfgVideo = video.getSettings();
+		const superficie = cfgVideo.displaySurface;
+		// Diagnóstico do eco (F12 → Console).
+		console.info('[audio]', { superficie, temAudio: veioAudio, video: cfgVideo, audio: stream.getAudioTracks()[0]?.getSettings() ?? null, suporte: this.suporte });
 
 		this.stream = stream;
 		video.addEventListener('ended', () => {
@@ -148,6 +193,21 @@ export class Captura {
 		});
 
 		return { tipo: 'ok', stream, video, audio: veioAudio, superficie, avisos: avisosDaCaptura(incluirAudio, veioAudio, superficie, cap) };
+	}
+
+	/**
+	 * Um navegador pode conhecer windowAudio e recusar o valor "window". O TypeError vem antes de o
+	 * seletor abrir, ainda dentro do clique: tenta uma vez com as opções antigas.
+	 */
+	private async pedirTela(abrir: (o: OpcoesCaptura) => Promise<MediaStream>, audio: boolean): Promise<MediaStream> {
+		try {
+			return await abrir(opcoesCaptura(audio, this.suporte));
+		} catch (e) {
+			const usouNovas = this.suporte.windowAudio || this.suporte.restrictOwnAudio;
+			if (!usouNovas || nomeDoErro(e) !== 'TypeError') throw e;
+			console.info('[audio] opções novas recusadas; usando as antigas');
+			return await abrir(opcoesCaptura(audio));
+		}
 	}
 
 	/** Para todas as faixas (stop() não dispara "ended"). Idempotente; também cancela um seletor aberto. */

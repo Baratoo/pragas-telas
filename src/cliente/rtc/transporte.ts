@@ -1,6 +1,7 @@
 // Interface de rede da transmissão. A UI só conversa com isto, nunca com RTCPeerConnection.
 // Hoje a implementação é P2P em mesh (p2p.ts); no futuro pode virar SFU sem mexer na UI.
 import type { MsgFimAssistir, MsgPedidoAssistir, MsgSinalServidor } from '../../compartilhado/protocolo';
+import type { EstatisticaEnvio } from './estatisticas';
 import type { Qualidade } from './qualidade';
 
 /** Estado de uma tela que estou assistindo. */
@@ -17,9 +18,11 @@ export interface Transporte {
 	encerrarEspectador(id: string): void;
 	/** Ids de quem está me assistindo agora. */
 	espectadores(): string[];
-	/** "texto" (nitidez) ou "jogo" (fluidez): vale para as conexões abertas e as próximas. */
+	/** Vale para as conexões abertas e as próximas. Entrar ou sair do Máximo pode refazer as conexões (codec). */
 	definirQualidade(q: Qualidade): void;
 	qualidadeAtual(): Qualidade;
+	/** Números reais do envio para cada espectador (só os que já recebem vídeo). */
+	estatisticas(): Promise<Map<string, EstatisticaEnvio>>;
 
 	// ----- quem assiste -----
 	/** Começa a assistir `alvo` (manda `assistir`). Chamar de novo reinicia (tentar de novo). */

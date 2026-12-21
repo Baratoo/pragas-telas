@@ -79,7 +79,7 @@ describe('capacidade (pelo recurso, nunca pelo nome do navegador)', () => {
 describe('opções de getDisplayMedia', () => {
 	it('com áudio: só da transmissão, systemAudio "include", sem silenciar o som local', () => {
 		expect(opcoesCaptura(true)).toEqual({
-			video: true,
+			video: { frameRate: { ideal: 60 } },
 			audio: { suppressLocalAudioPlayback: false },
 			systemAudio: 'include',
 			selfBrowserSurface: 'exclude',

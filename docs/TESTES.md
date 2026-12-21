@@ -19,7 +19,7 @@ diferentes, as duas na **Sala 1**.
 | 4 | Em A, clique **Parar** | A faixa some, a área volta ao rato e, em B, o selo AO VIVO some. |
 | 5 | Em A, compartilhe uma **janela** e **desmarque** o áudio no seletor (ou escolha uma janela sem som) | Compartilha. Na faixa: "Sem áudio. Marque 'Compartilhar áudio do sistema' ou escolha uma aba." Em B: AO VIVO **sem** ícone de som. |
 | 6 | Em A, desmarque "Incluir áudio" e compartilhe | O seletor não oferece áudio. Sem aviso. Em B: AO VIVO sem ícone de som. |
-| 7 | No **Windows**, em A, compartilhe a **tela inteira** com "Compartilhar áudio do sistema" marcado | Aviso: "Quem estiver em call pode ouvir a própria voz. Considere compartilhar uma aba ou janela." |
+| 7 | No **Windows**, em A, compartilhe a **tela inteira** com "Compartilhar áudio do sistema" marcado | Aviso: "Tela inteira inclui o áudio da call (eco). Para compartilhar com som, escolha uma janela ou uma aba." |
 | 8 | Em A, clique "Compartilhar tela" e **cancele** o seletor | Só aparece "Compartilhamento cancelado." em texto discreto, sem alerta. Nada muda em B. |
 | 9 | Compartilhe e clique **"Parar compartilhamento"** na barra do próprio Chrome/Edge | Igual ao Parar: a faixa some, aparece "Você parou de compartilhar." e o selo some em B. |
 | 10 | Compartilhe e clique **"Sair da sala"** | Captura encerrada (a barra do navegador some). Em B, A sai da sala sem AO VIVO. |
@@ -127,7 +127,7 @@ Duas janelas, A e B, na mesma sala (de preferência dois computadores, para ouvi
 | 5 | Em B: **Tela cheia** e depois **Esc** | Tela cheia com a barra de som embaixo; o Esc sai. Se alguém entrar na sala nesse meio-tempo, a tela cheia continua. |
 | 6 | Em A: troque **Texto ↔ Jogo** enquanto B assiste | **Nítido nos dois.** Em `edge://webrtc-internals` (A), `frameWidth`×`frameHeight` igual à tela capturada; o fps fica perto de 15 no Texto e de 30 no Jogo. No Console de A (nível Verbose), `[qualidade]` mostra os parâmetros aplicados. |
 | 7 | B também compartilha | Os dois cartões aparecem lado a lado; o de B (o seu) vem primeiro e **sem som**. |
-| 8 | B compartilha a **tela inteira com áudio** enquanto assiste A | O vídeo de A fica **mudo** em B, com "Clique para ativar o som" e o aviso "Você está compartilhando a tela inteira com áudio…". A faixa do topo cita a voz da call e o som das transmissões. |
+| 8 | B compartilha a **tela inteira com áudio** enquanto assiste A | O vídeo de A fica **mudo** em B, com "Clique para ativar o som" e o aviso "Você está compartilhando a tela inteira com áudio…". A faixa do topo avisa que a tela inteira inclui o áudio da call. |
 | 9 | Abra o endereço com `http://` (em produção) | Troca sozinho para `https://`. |
 
 ### Automatizado (etapa 7)
@@ -141,3 +141,34 @@ Duas janelas, A e B, na mesma sala (de preferência dois computadores, para ouvi
   - troca para HTTPS;
   - `workers_dev` e `preview_urls` no `wrangler.jsonc`.
 - **Edge sem janela (22 passos):** os itens 1 a 4 e 6 a 8. A tela cheia não abre sem janela; no lugar dela, o teste confere que o palco do vídeo não sai da página quando o lobby muda (sair da página derrubaria a tela cheia).
+
+## Áudio de janela (eco) e preset Máximo
+
+### Áudio de janela: só dá para testar à mão
+O Edge sem janela usa áudio falso. Repita a tabela no **Opera GX**, no **Edge** e no **Chrome**, no Windows.
+Precisa de um espectador em **outro computador**, com fone e **fora da call**.
+
+Preparação: A numa call do **Discord (o programa)**, com alguém falando, e um vídeo tocando no **Filmes e TV**.
+
+| # | Faça | Esperado |
+|---|---|---|
+| 1 | A: "Compartilhar tela" com "Incluir áudio", escolha a **janela "Filmes e TV"** e ligue o áudio no seletor, se ele oferecer | Compartilha. Sem o aviso de eco. |
+| 2 | A: F12 → Console, linha `[audio]` | `superficie: "window"`, `temAudio` e o suporte detectado. |
+| 3 | B: Assistir, com alguém falando na call | B ouve o filme e **não ouve a voz da call**. |
+| 4 | A: compartilhe uma **aba** com som | B ouve só a aba. |
+| 5 | A: compartilhe a **tela inteira** com áudio | Aviso "Tela inteira inclui o áudio da call (eco)…". B ouve a call: é o esperado. |
+
+**Se B ouvir a call no passo 3**, o navegador ignorou `windowAudio: "window"` (docs/DECISOES.md, 6d).
+Anote navegador e versão, e use uma aba. Se o seletor não oferecer áudio para janela, anote também.
+
+### Preset Máximo
+
+| # | Faça | Esperado |
+|---|---|---|
+| 1 | A compartilha um jogo ou vídeo de 60 fps, B assiste, A escolhe **Máximo** | "~10 Mbps por pessoa" ao lado do seletor. B vê um corte breve, e a imagem volta nítida. |
+| 2 | A abre **Detalhes da transmissão** | Uma linha por espectador: resolução da tela, perto de 60 fps, Mbps, limitação e codec (com "hardware" se a placa ajudar). |
+| 3 | Com vários espectadores ou upload fraco, espere mais de 5 s | Se faltar PC ou internet: "Seu PC/Sua internet não está aguentando este preset; troque para Jogo." |
+| 4 | A volta para **Jogo** | Continua nítido, perto de 30 fps, e o aviso some. |
+
+### Automatizado
+- `tests/audio-maximo.test.ts`: opções e detecção do áudio, segunda tentativa, preset, codecs, estatísticas e aviso de 5 s.

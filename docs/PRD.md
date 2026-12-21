@@ -19,7 +19,7 @@ Grupo pequeno de amigos (uns 10 a 20). Sem contas: cada pessoa entra com um nick
    - ajustar o volume ou silenciar cada tela que assiste (a própria miniatura sempre fica muda);
    - clicar em "Assistir" na tela de quem está ao vivo;
    - ampliar uma tela (tela cheia);
-   - escolher a qualidade: "texto" (nitidez) ou "jogo" (fluidez).
+   - escolher a qualidade: "texto" (nitidez), "jogo" (fluidez) ou "máximo" (1080p a 60 fps).
 6. Sai da sala e volta ao lobby.
 
 ## O que FAZ

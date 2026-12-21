@@ -10,6 +10,8 @@
 // rejeitaria com InvalidStateError, segundo a MDN) e entram logo depois dela.
 // Sem dependência direta do navegador: recebe a fábrica de conexões, para testar com simulação.
 import type { MensagemCliente } from '../../compartilhado/protocolo';
+import { preferirCodec, type TransceptorRtp } from './codecs';
+import { resumirEnvio, type Amostra, type EstatisticaEnvio } from './estatisticas';
 import { aplicarDica, aplicarNoEmissor, PERFIS, QUALIDADE_PADRAO, type EmissorRtp, type Qualidade } from './qualidade';
 import type { EstadoAssistir, MsgTransporte, Transporte } from './transporte';
 
@@ -17,6 +19,8 @@ import type { EstadoAssistir, MsgTransporte, Transporte } from './transporte';
 export type ConexaoPar = {
 	addTrack(track: MediaStreamTrack, ...streams: MediaStream[]): unknown;
 	getSenders(): EmissorRtp[];
+	getTransceivers(): TransceptorRtp[];
+	getStats(): Promise<{ values(): Iterable<unknown> }>;
 	setLocalDescription(descricao?: RTCSessionDescriptionInit): Promise<void>;
 	setRemoteDescription(descricao: RTCSessionDescriptionInit): Promise<void>;
 	addIceCandidate(candidato: RTCIceCandidateInit): Promise<void>;
@@ -57,6 +61,8 @@ export type OpcoesP2P = {
 	iceServers: RTCIceServer[];
 	/** Sem oferta nesse tempo, o espectador mostra "Falhou". */
 	prazoConexaoMs?: number;
+	/** Codec com codificação em hardware e a lista de codecs do navegador; null = não mexer nos codecs. */
+	codecEficiente?: () => { mime: string; codecs: readonly RTCRtpCodec[] } | null;
 };
 
 type Par = {
@@ -65,6 +71,8 @@ type Par = {
 	fila: RTCIceCandidateInit[];
 	remotaPronta: boolean;
 };
+
+type Saida = Par & { amostra: Amostra | null };
 
 type Entrada = Par & {
 	estado: EstadoAssistir;
@@ -75,7 +83,7 @@ type Entrada = Par & {
 export class TransporteP2P implements Transporte {
 	private stream: MediaStream | null = null;
 	private qualidade: Qualidade = QUALIDADE_PADRAO;
-	private readonly saidas = new Map<string, Par>();
+	private readonly saidas = new Map<string, Saida>();
 	private readonly entradas = new Map<string, Entrada>();
 	private ouvirEstado: (alvo: string, estado: EstadoAssistir) => void = () => {};
 	private ouvirMidia: (alvo: string, stream: MediaStream) => void = () => {};
@@ -102,13 +110,41 @@ export class TransporteP2P implements Transporte {
 	}
 
 	definirQualidade(q: Qualidade): void {
+		const codecAntes = this.codecPreferido()?.mime;
 		this.qualidade = q;
 		aplicarDica(this.faixaVideo(), PERFIS[q]);
+		if (this.codecPreferido()?.mime !== codecAntes) {
+			// setCodecPreferences só vale numa negociação nova: refaz cada conexão com outra oferta
+			// (o espectador troca de conexão sozinho, com um corte breve).
+			for (const id of [...this.saidas.keys()]) void this.atenderPedido(id);
+			return;
+		}
 		for (const par of this.saidas.values()) if (par.pc) this.aplicarQualidade(par.pc);
 	}
 
 	qualidadeAtual(): Qualidade {
 		return this.qualidade;
+	}
+
+	async estatisticas(): Promise<Map<string, EstatisticaEnvio>> {
+		const resultado = new Map<string, EstatisticaEnvio>();
+		await Promise.all(
+			[...this.saidas].map(async ([id, par]) => {
+				try {
+					const r = par.pc && resumirEnvio((await par.pc.getStats()).values(), par.amostra);
+					if (!r || this.saidas.get(id) !== par) return;
+					par.amostra = r.amostra;
+					resultado.set(id, r.estat);
+				} catch {
+					// conexão fechando
+				}
+			}),
+		);
+		return resultado;
+	}
+
+	private codecPreferido(): { mime: string; codecs: readonly RTCRtpCodec[] } | null {
+		return PERFIS[this.qualidade].preferirHardware ? (this.op.codecEficiente?.() ?? null) : null;
 	}
 
 	private faixaVideo(): MediaStreamTrack | undefined {
@@ -146,7 +182,7 @@ export class TransporteP2P implements Transporte {
 		if (!stream) return; // já parei de compartilhar: o servidor descarta o pedido
 		this.encerrarEspectador(espectador); // pedido repetido = recomeçar do zero
 		const pc = this.op.criarConexao({ iceServers: this.op.iceServers });
-		const par: Par = { pc, fila: [], remotaPronta: false };
+		const par: Saida = { pc, fila: [], remotaPronta: false, amostra: null };
 		this.saidas.set(espectador, par);
 
 		pc.onicecandidate = (e) => {
@@ -160,6 +196,8 @@ export class TransporteP2P implements Transporte {
 		};
 		// Vídeo e áudio (se houver) na mesma conexão, no mesmo stream.
 		for (const faixa of stream.getTracks()) pc.addTrack(faixa, stream);
+		const codec = this.codecPreferido();
+		if (codec) preferirCodec(pc.getTransceivers(), codec.codecs, codec.mime);
 
 		try {
 			await pc.setLocalDescription(); // sem argumento: o navegador cria a oferta

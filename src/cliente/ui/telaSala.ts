@@ -2,7 +2,7 @@
 // Nicks SEMPRE como texto (via el/append), nunca innerHTML.
 import { LIMITE_POR_SALA, type Membro, type SalaLobby } from '../../compartilhado/protocolo';
 import type { Capacidade } from '../captura';
-import type { Qualidade } from '../rtc/qualidade';
+import { estimativaUpload, type Qualidade } from '../rtc/qualidade';
 import type { EstadoAssistir } from '../rtc/transporte';
 import { el, iconeSom } from './dom';
 import { itemMembro } from './telaLobby';
@@ -34,6 +34,10 @@ export type TelaSala = {
 	midiaAssistir(alvo: string, stream: MediaStream): void;
 	/** Marca a qualidade escolhida no seletor. */
 	qualidade(q: Qualidade): void;
+	/** Números do envio, uma linha por espectador (id e texto). Lista vazia esconde. */
+	detalhes(linhas: readonly { id: string; texto: string }[]): void;
+	/** Aviso de PC ou internet sobrecarregados; null esconde. */
+	sobrecarga(texto: string | null): void;
 	/**
 	 * Estou compartilhando a TELA INTEIRA com áudio: o que eu assistir vai junto na minha
 	 * transmissão. As telas assistidas começam mudas, com aviso e botão para ativar o som.
@@ -183,14 +187,18 @@ export function criarTelaSala(acoes: AcoesSala, cap: Capacidade): TelaSala {
 	const opcoesQualidade: Record<Qualidade, HTMLButtonElement> = {
 		texto: el('button', { type: 'button', class: 'segmento', 'aria-pressed': 'false', title: 'Texto, código, planilha: mais nitidez' }, 'Texto'),
 		jogo: el('button', { type: 'button', class: 'segmento', 'aria-pressed': 'false', title: 'Jogo, vídeo: mais fluidez' }, 'Jogo'),
+		maximo: el('button', { type: 'button', class: 'segmento', 'aria-pressed': 'false', title: '60 fps: precisa de placa de vídeo e bastante upload' }, 'Máximo'),
 	};
-	for (const q of ['texto', 'jogo'] as const) opcoesQualidade[q].addEventListener('click', () => acoes.aoQualidade(q));
+	const upload = el('span', { class: 'discreto', title: 'Upload estimado para cada pessoa que te assiste' });
+	for (const q of ['texto', 'jogo', 'maximo'] as const) opcoesQualidade[q].addEventListener('click', () => acoes.aoQualidade(q));
 	const seletorQualidade = el(
 		'div',
 		{ class: 'qualidade', role: 'group', 'aria-label': 'Qualidade da sua transmissão' },
 		el('span', { class: 'discreto' }, 'Qualidade:'),
 		opcoesQualidade.texto,
 		opcoesQualidade.jogo,
+		opcoesQualidade.maximo,
+		upload,
 	);
 
 	const controles = cap.tela
@@ -207,12 +215,17 @@ export function criarTelaSala(acoes: AcoesSala, cap: Capacidade): TelaSala {
 	// ---------- faixa fixa "Você está compartilhando" ----------
 	const seloFaixa = el('span', { class: 'selo-ao-vivo' }, 'AO VIVO');
 	const listaAvisos = el('ul', { class: 'faixa-avisos' });
+	const avisoSobrecarga = el('p', { class: 'aviso-sobrecarga', role: 'status' });
+	avisoSobrecarga.hidden = true;
+	const listaDetalhes = el('ul', {});
+	const detalhes = el('details', { class: 'detalhes-envio' }, el('summary', {}, 'Detalhes da transmissão'), listaDetalhes);
+	detalhes.hidden = true;
 	const botaoParar = el('button', { type: 'button', class: 'botao botao-parar botao-grande' }, 'Parar');
 	botaoParar.addEventListener('click', () => acoes.aoParar());
 	const faixa = el(
 		'div',
 		{ class: 'faixa-compartilhando', role: 'region', 'aria-label': 'Você está compartilhando' },
-		el('div', { class: 'faixa-texto' }, el('strong', {}, 'Você está compartilhando'), seloFaixa, listaAvisos),
+		el('div', { class: 'faixa-texto' }, el('strong', {}, 'Você está compartilhando'), seloFaixa, listaAvisos, avisoSobrecarga, detalhes),
 		botaoParar,
 	);
 	faixa.hidden = true;
@@ -455,8 +468,12 @@ export function criarTelaSala(acoes: AcoesSala, cap: Capacidade): TelaSala {
 		midiaAssistir(alvo, stream) {
 			const v = visoes.get(alvo);
 			if (!v || v.video.srcObject === stream) return;
+			// Conexão refeita por quem transmite (troca de preset): mantém o mudo que já estava.
+			const continuaMudo = v.video.srcObject !== null && v.video.muted;
 			v.video.srcObject = stream;
-			if (inicioDoSom(eco) === 'mudo_eco') {
+			if (continuaMudo) {
+				v.video.play().catch(() => {});
+			} else if (inicioDoSom(eco) === 'mudo_eco') {
 				v.video.muted = true;
 				v.botaoSom.hidden = false;
 				v.avisoEco.hidden = false;
@@ -467,7 +484,21 @@ export function criarTelaSala(acoes: AcoesSala, cap: Capacidade): TelaSala {
 			atualizarSom(v);
 		},
 		qualidade(q) {
-			for (const k of ['texto', 'jogo'] as const) opcoesQualidade[k].setAttribute('aria-pressed', String(k === q));
+			for (const k of ['texto', 'jogo', 'maximo'] as const) opcoesQualidade[k].setAttribute('aria-pressed', String(k === q));
+			upload.textContent = estimativaUpload(q);
+		},
+		detalhes(linhas) {
+			detalhes.hidden = linhas.length === 0;
+			listaDetalhes.replaceChildren(
+				...linhas.map((l) => {
+					const nick = ultimo?.sala.membros.find((m) => m.id === l.id)?.nick ?? '?';
+					return el('li', {}, el('strong', {}, nick), `: ${l.texto}`);
+				}),
+			);
+		},
+		sobrecarga(texto) {
+			avisoSobrecarga.hidden = texto === null;
+			avisoSobrecarga.textContent = texto ?? '';
 		},
 		modoEco(ativo) {
 			eco = ativo;

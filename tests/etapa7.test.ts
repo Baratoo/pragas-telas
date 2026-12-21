@@ -33,8 +33,8 @@ describe('perfis de qualidade', () => {
 		expect(PERFIS.jogo.maxBitrate).toBeGreaterThan(PERFIS.texto.maxBitrate);
 	});
 
-	it('limites sensatos por espectador: fps até 30', () => {
-		for (const p of Object.values(PERFIS)) expect(p.maxFramerate).toBeLessThanOrEqual(30);
+	it('limites sensatos por espectador: fps até 60', () => {
+		for (const p of Object.values(PERFIS)) expect(p.maxFramerate).toBeLessThanOrEqual(60);
 	});
 
 	it('fatorReducao: nunca menor que 1; só reduz telas maiores que o limite', () => {
@@ -135,11 +135,12 @@ describe('regressão de nitidez (etapa 7 → borrado): nunca de novo', () => {
 		}
 	});
 
-	it('nada de restringir a captura: sem applyConstraints nem width/height/frameRate no getDisplayMedia', () => {
+	it('nada de restringir a captura: sem applyConstraints nem width/height no getDisplayMedia; fps só como ideal', () => {
 		const captura = ler('src/cliente/captura.ts');
 		const rede = ler('src/cliente/rtc/p2p.ts') + ler('src/cliente/rtc/qualidade.ts');
 		expect(captura + rede).not.toMatch(/applyConstraints\s*\(/);
-		expect(captura).not.toMatch(/\b(width|height|frameRate)\s*:/);
+		expect(captura).not.toMatch(/\b(width|height)\s*:/);
+		for (const m of captura.matchAll(/frameRate\s*:\s*(\{[^}]*\})/g)) expect(m[1]).toBe('{ ideal: 60 }');
 	});
 });
 
@@ -177,10 +178,9 @@ describe('eco', () => {
 		expect(inicioDoSom(false)).toBe('com_som');
 	});
 
-	it('textos: aviso na tela assistida e aviso de eco citando a voz da call e as transmissões', () => {
+	it('textos: aviso na tela assistida e aviso de eco citando a call', () => {
 		expect(TEXTO_SALA.eco_assistir).toBe('Você está compartilhando a tela inteira com áudio. O som que você assistir volta para os outros.');
-		expect(TEXTO_CAPTURA.eco).toMatch(/voz da call/);
-		expect(TEXTO_CAPTURA.eco).toMatch(/transmissões que você assistir/);
+		expect(TEXTO_CAPTURA.eco).toMatch(/áudio da call/);
 	});
 
 	it('o modo eco liga só com o aviso "eco" da captura e desliga ao parar', () => {

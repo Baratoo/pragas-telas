@@ -124,6 +124,30 @@ SQLite, permitido no plano gratuito) e o observability ligado.
   - `http://…/#/sala/2` abre em `https://…/#/sala/2`, num contexto seguro e com `getDisplayMedia` disponível.
 - **Para voltar à etapa 6:** `npx wrangler rollback`.
 
+### Deploy da fase 2 (auxiliar de áudio, etapas 1 a 3 e estéreo), 2026-12-22
+- **Versão** `36c1046a-953d-46ff-ae9d-c0ed3702c0fb`, commit `7c0fcf8` (enviado ao GitHub junto: `214542b`,
+  `34c61c7`, `590dc14`, `7c0fcf8`). Versão anterior: `12318e76-4e29-4a69-90fa-f37fea1e2bfc` (etapa 7).
+- **Como foi publicado:** `npm run deploy` (publicar-auxiliar + vite build + wrangler deploy), depois de lint,
+  238 testes e build verdes. 6 assets novos, entre eles `/auxiliar/pragas-auxiliar.exe` e `/auxiliar/versao.json`.
+- **Auxiliar publicado:** versão 1.0.0, 11.686.093 bytes (11,14 MiB, abaixo dos 25 MiB por asset), SHA-256
+  `45f86c9440cc8ee2a54b3ce7fff04d93b10d32c89227d89f853ab5cc6a5ae86f`. O exe não está no git (`public/auxiliar/`
+  ignorado), e nenhum `.wav` foi versionado (conferido em `git ls-files` e no histórico; `*.wav` agora também é
+  ignorado na raiz).
+- **Verificado em produção:**
+  - `GET /` 200 em HTTPS; `http://…/#/sala/1` abre em `https://…/#/sala/1` (o app troca sozinho, pelo JS);
+  - `versao.json` 200 (`application/json`); o exe 200 (`application/octet-stream`), começa com `MZ`, e o
+    **tamanho e o SHA-256 do download batem com o `versao.json`**;
+  - WebSocket: sem Origin e com Origin de outro site, 403; com o Origin do site, abre, e `hello` sem código
+    recebe `senha_incorreta` (a senha continua ativa);
+  - **site sem auxiliar** (Edge sem janela, perfil limpo): tela de entrada normal, nenhum erro no console, e nada
+    tenta abrir o `pragas://` nem pede permissão de rede local (só `pragas-telas:fonte-audio` no localStorage);
+  - um arquivo inexistente em `/auxiliar/` devolve o `index.html` (fallback SPA): o site trata como "não publicado".
+- **Falta testar à mão:** instalar pelo botão num PC sem .NET, o pedido de rede local do Chrome 147+ e o estéreo
+  de fone (roteiros em docs/TESTES.md).
+- **Para voltar à etapa 7:** `npx wrangler rollback 12318e76-4e29-4a69-90fa-f37fea1e2bfc -m "volta para a etapa 7"`.
+  O botão de download some junto (os assets voltam com a versão). Quem já instalou o auxiliar fica com ele, mas o
+  site antigo não o usa; para remover: `& "$env:LOCALAPPDATA\Pragas-Telas\pragas-auxiliar.exe" desinstalar`.
+
 ## 4. Como desfazer
 Escolha conforme o caso:
 

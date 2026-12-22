@@ -22,3 +22,6 @@ CLAUDE.local.md
 
 # Auxiliar publicado (gerado por scripts/publicar-auxiliar.mjs; vai no deploy, não no git)
 public/auxiliar/
+
+# Gravações de teste do auxiliar (podem ter vozes): nunca versionar
+*.wav

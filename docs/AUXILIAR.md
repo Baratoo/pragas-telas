@@ -173,8 +173,8 @@ O protocolo fica em `auxiliar/Servidor.cs` e `auxiliar/Handshake.cs` (auxiliar) 
     O comportamento real está no roteiro manual de docs/TESTES.md.
 
 ## Limites conhecidos
-- O Opus do WebRTC envia **mono** por padrão. O auxiliar manda estéreo, mas o espectador ouve mono
-  até alguém ligar `stereo=1` no SDP. Isso fica para depois; aqui o assunto é só o auxiliar.
+- **Estéreo:** o espectador pede Opus em estéreo (`stereo=1` na própria resposta; ver docs/DECISOES.md, 8f). Se um dia o
+  navegador recusar essa mudança no SDP, a conexão segue em mono.
 - O PCM passa pela thread principal da página, porque o WebSocket fica lá. Se a página travar, o buffer segura até
   cerca de 150 ms; acima disso, há descarte ou engasgo, e o medidor mostra.
 - Com o navegador de fora (padrão), todos os Discords ficam de fora. Sem isso, com mais de um Discord aberto

@@ -44,6 +44,40 @@ export function ordenarCodecs<T extends { mimeType: string }>(codecs: readonly T
 	return preferidos.length ? [...preferidos, ...codecs.filter((c) => !igual(c))] : null;
 }
 
+/**
+ * Opus em estéreo. RFC 7587 (6.1 e 7.1): `stereo` é a preferência de QUEM RECEBE, vale só no sentido dele, e
+ * o padrão é 0 (mono); quem envia "MUST NOT use stereo when stereo is 0". Por isso o WebRTC manda mono por padrão.
+ * Todo receptor precisa decodificar estéreo de qualquer forma (6.1), então ligar é seguro.
+ *
+ * O espectador aplica isto na própria resposta, antes de `setLocalDescription` (ver respostaEstereo em p2p.ts).
+ * Só toca nas linhas `a=fmtp` dos payloads Opus; o resto do SDP volta igual. Sem Opus, devolve o SDP intacto.
+ */
+export function opusEstereo(sdp: string): string {
+	const fim = sdp.includes('\r\n') ? '\r\n' : '\n';
+	const linhas = sdp.split(fim);
+	const tipos = new Set<string>();
+	for (const l of linhas) {
+		const m = /^a=rtpmap:(\d+) opus\/48000(\/2)?$/i.exec(l);
+		if (m) tipos.add(m[1]!);
+	}
+	if (tipos.size === 0) return sdp;
+	const comFmtp = new Set<string>();
+	const saida = linhas.map((l) => {
+		const m = /^a=fmtp:(\d+) (.*)$/.exec(l);
+		if (!m || !tipos.has(m[1]!)) return l;
+		comFmtp.add(m[1]!);
+		const params = m[2]!.split(';').map((p) => p.trim()).filter((p) => p && !/^stereo=/i.test(p));
+		return `a=fmtp:${m[1]} ${[...params, 'stereo=1'].join(';')}`;
+	});
+	// Opus sem linha fmtp (raro): cria uma logo depois do rtpmap.
+	for (const pt of tipos) {
+		if (comFmtp.has(pt)) continue;
+		const i = saida.findIndex((l) => l.toLowerCase().startsWith(`a=rtpmap:${pt} opus/`));
+		saida.splice(i + 1, 0, `a=fmtp:${pt} stereo=1`);
+	}
+	return saida.join(fim);
+}
+
 /** O que usamos de RTCRtpTransceiver. */
 export type TransceptorRtp = {
 	readonly sender: { readonly track: { kind: string } | null };

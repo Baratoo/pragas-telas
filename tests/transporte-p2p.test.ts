@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MensagemCliente, MensagemServidor } from '../src/compartilhado/protocolo';
 import { lerDadosSinal, TransporteP2P, type ConexaoPar } from '../src/cliente/rtc/p2p';
 import type { MsgTransporte } from '../src/cliente/rtc/transporte';
+import { opusEstereo } from '../src/cliente/rtc/codecs';
 
 // ---------- simulações ----------
 
@@ -57,9 +58,19 @@ class PCFalsa implements ConexaoPar {
 	async getStats() {
 		return new Map<string, unknown>();
 	}
-	async setLocalDescription() {
+	/** SDP da resposta criada (os testes podem trocar). */
+	sdpResposta = 'sdp-answer';
+	/** Simula um navegador que recusa SDP alterado (InvalidModificationError). */
+	recusaAlterado = false;
+	async createAnswer(): Promise<RTCSessionDescriptionInit> {
+		return { type: 'answer', sdp: this.sdpResposta };
+	}
+	async setLocalDescription(d?: RTCSessionDescriptionInit) {
+		if (d?.sdp !== undefined && d.sdp !== this.sdpResposta && this.recusaAlterado) {
+			throw Object.assign(new Error('SDP alterado'), { name: 'InvalidModificationError' });
+		}
 		const type: RTCSdpType = this.remoteDescription?.type === 'offer' ? 'answer' : 'offer';
-		this.localDescription = { type, sdp: `sdp-${type}` };
+		this.localDescription = { type, sdp: d?.sdp ?? `sdp-${type}` };
 	}
 	async setRemoteDescription(d: RTCSessionDescriptionInit) {
 		await Promise.resolve();
@@ -212,6 +223,70 @@ describe('candidatos ICE antes da descrição remota', () => {
 		const pc = PCFalsa.todas[0];
 		expect(pc.erros).toEqual([]);
 		expect(pc.candidatosAplicados.map((c) => c.candidate)).toEqual(['b-cedo']);
+	});
+});
+
+// Resposta real do Chrome (trecho): Opus no payload 111, com fmtp sem stereo.
+const RESPOSTA = [
+	'v=0',
+	'o=- 1 2 IN IP4 127.0.0.1',
+	's=-',
+	'm=audio 9 UDP/TLS/RTP/SAVPF 111 63 9',
+	'a=rtpmap:111 opus/48000/2',
+	'a=rtcp-fb:111 transport-cc',
+	'a=fmtp:111 minptime=10;useinbandfec=1',
+	'a=rtpmap:63 red/48000/2',
+	'a=fmtp:63 111/111',
+	'a=rtpmap:9 G722/8000',
+	'm=video 9 UDP/TLS/RTP/SAVPF 96',
+	'a=rtpmap:96 VP8/90000',
+	'',
+].join('\r\n');
+
+describe('Opus em estéreo (RFC 7587: stereo=1 é pedido de quem recebe)', () => {
+	it('acrescenta stereo=1 só no fmtp do Opus e mantém o resto igual', () => {
+		const r = opusEstereo(RESPOSTA);
+		expect(r).toContain('a=fmtp:111 minptime=10;useinbandfec=1;stereo=1\r\n');
+		expect(r).toContain('a=fmtp:63 111/111\r\n'); // RED não muda
+		expect(r.replace(';stereo=1', '')).toBe(RESPOSTA);
+	});
+
+	it('troca stereo=0 por stereo=1, não duplica e é idempotente', () => {
+		const com0 = RESPOSTA.replace('useinbandfec=1', 'stereo=0;useinbandfec=1');
+		expect(opusEstereo(com0)).toContain('a=fmtp:111 minptime=10;useinbandfec=1;stereo=1');
+		expect(opusEstereo(opusEstereo(RESPOSTA))).toBe(opusEstereo(RESPOSTA));
+	});
+
+	it('Opus sem fmtp ganha uma linha; sem Opus, o SDP volta intacto; aceita \\n', () => {
+		const semFmtp = RESPOSTA.replace('a=fmtp:111 minptime=10;useinbandfec=1\r\n', '');
+		expect(opusEstereo(semFmtp)).toContain('a=rtpmap:111 opus/48000/2\r\na=fmtp:111 stereo=1\r\n');
+		const semOpus = 'v=0\nm=video 9 UDP/TLS/RTP/SAVPF 96\na=rtpmap:96 VP8/90000\n';
+		expect(opusEstereo(semOpus)).toBe(semOpus);
+		expect(opusEstereo(RESPOSTA.replaceAll('\r\n', '\n'))).toContain('useinbandfec=1;stereo=1\n');
+	});
+
+	it('espectador pede estéreo na PRÓPRIA resposta; se o navegador recusar SDP alterado, usa a original', async () => {
+		for (const recusa of [false, true]) {
+			PCFalsa.todas.length = 0;
+			const enviadas: MensagemCliente[] = [];
+			const B = novoTransporte((m) => enviadas.push(m));
+			B.assistir('A');
+			const original = PCFalsa.prototype.createAnswer;
+			PCFalsa.prototype.createAnswer = async function (this: PCFalsa) {
+				this.sdpResposta = RESPOSTA;
+				this.recusaAlterado = recusa;
+				return original.call(this);
+			};
+			try {
+				B.receber({ tipo: 'sinal', de: 'A', dados: { papel: 'emissor', sdp: { type: 'offer', sdp: 'oferta' } } });
+				await esperar();
+			} finally {
+				PCFalsa.prototype.createAnswer = original;
+			}
+			const sdp = PCFalsa.todas[0].localDescription?.sdp;
+			expect(sdp).toBe(recusa ? RESPOSTA : opusEstereo(RESPOSTA));
+			expect(enviadas.at(-1)).toMatchObject({ tipo: 'sinal', para: 'A', dados: { papel: 'espectador', sdp: { type: 'answer', sdp } } });
+		}
 	});
 });
 

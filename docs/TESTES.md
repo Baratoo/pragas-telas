@@ -313,3 +313,15 @@ Em produção isso não é preciso.
   `versao.json` (o `index.html` do fallback SPA vira "não publicado"), texto do botão e os 3 passos com o SmartScreen.
 - Feito à mão aqui, no exe publicado (cortado): `listar`, instalar/desinstalar numa pasta temporária, `atualizar`
   contra um servidor local e captura real com mistura (sem Discord e sem o navegador).
+
+## Áudio em estéreo (Opus `stereo=1`)
+
+| # | Faça | Esperado |
+|---|---|---|
+| 1 | A compartilha uma aba ("Do navegador") tocando um teste de estéreo (procure "left right stereo test" num site de vídeo). B assiste **com fone** | B ouve "esquerda" só no ouvido esquerdo e "direita" só no direito. Antes desta mudança, ouvia os dois nos dois lados. |
+| 2 | O mesmo com "Auxiliar" (o vídeo tocando num programa, ou um jogo com som posicional) | Igual: lados separados. |
+| 3 | Em B, abra `edge://webrtc-internals` (ou `chrome://`) | Na conexão de entrada, a descrição local (resposta) tem `a=fmtp:111 …;stereo=1`. |
+| 4 | B no Firefox ou no Safari | Funciona (estéreo ou mono, conforme o navegador); a conexão **não** falha. |
+
+Automatizado: `tests/transporte-p2p.test.ts` (o `opusEstereo` só mexe no fmtp do Opus; o espectador pede estéreo na
+própria resposta e, se o navegador recusar o SDP alterado, usa a original). Medição no Edge: docs/DECISOES.md, 8f.

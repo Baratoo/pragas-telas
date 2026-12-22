@@ -266,6 +266,26 @@ Protocolo e segurança: docs/AUXILIAR.md.
   no meio de uma transmissão). Só versão maior; HTTPS; SHA-256 e tamanho do `versao.json`.
 - **Sem assinatura de código** (certificado é pago). Por isso os passos explicam o SmartScreen.
 
+## 8f. Áudio em estéreo (Opus `stereo=1`, 2026-12-22)
+- **Por que era mono:** na RFC 7587 (6.1 e 7.1), `stereo` é a preferência de quem **recebe**, vale num sentido só,
+  o padrão é 0, e quem envia "MUST NOT use stereo when stereo is 0". A resposta padrão do Chrome não traz `stereo`.
+- **Medido no Edge sem janela** (tom só no canal esquerdo, duas conexões locais), RMS esquerdo/direito:
+  - padrão: 0,106 / 0,106 (mono, metade do nível em cada lado);
+  - `stereo=1` só na descrição remota de quem envia: 0,106 / 0,106 (não muda nada);
+  - `stereo=1` também na oferta remota de quem recebe: 0,106 / 0,106;
+  - `stereo=1` na resposta **local** de quem recebe: **0,212 / 0** (estéreo de verdade).
+  O decodificador Opus do Chrome nasce com 1 canal sem `stereo=1` na descrição local do receptor.
+- **Por isso, o espectador altera a própria resposta** (`createAnswer` → `opusEstereo` → `setLocalDescription`). Só a
+  linha `a=fmtp` do Opus muda (função pura, com teste).
+- **É seguro?** A libwebrtc tem um plano para restringir mudanças no SDP local. Esta está listada
+  (`kAudioCodecsFmtpOpusStereo`) entre os **usos legítimos** (fase 2 do plano), sem bloqueio previsto. A saída
+  planejada é o estéreo virar o padrão (webrtc:41480879). Fonte: `g3doc/todo/sdp-munging.md` da libwebrtc e
+  `pc/sdp_munging_detector.cc`, lidos em 2026-12-22.
+  Mesmo assim há uma rede de segurança: se `setLocalDescription` recusar o SDP alterado, o espectador usa a resposta
+  original. O som cai para mono, mas a conexão não falha (há teste).
+- **Custo:** o Opus em estéreo usa mais banda que o mono (dezenas de kbps, pouco perto do vídeo). Todo receptor já
+  precisa decodificar estéreo (RFC 7587, 6.1). Vale também para "Do navegador" (aba e janela).
+
 ## 9. Ambiente de desenvolvimento
 - A documentação do wrangler diz que ele roda em "macOS 13.5+, Windows 11, and Linux".
   **O Windows 10 não é oficialmente suportado.** Funcionou até agora (instalação, `wrangler types`),

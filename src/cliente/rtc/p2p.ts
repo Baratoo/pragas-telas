@@ -10,7 +10,7 @@
 // rejeitaria com InvalidStateError, segundo a MDN) e entram logo depois dela.
 // Sem dependência direta do navegador: recebe a fábrica de conexões, para testar com simulação.
 import type { MensagemCliente } from '../../compartilhado/protocolo';
-import { preferirCodec, type TransceptorRtp } from './codecs';
+import { opusEstereo, preferirCodec, type TransceptorRtp } from './codecs';
 import { resumirEnvio, type Amostra, type EstatisticaEnvio } from './estatisticas';
 import { aplicarDica, aplicarNoEmissor, PERFIS, QUALIDADE_PADRAO, type EmissorRtp, type Qualidade } from './qualidade';
 import type { EstadoAssistir, MsgTransporte, Transporte } from './transporte';
@@ -21,6 +21,7 @@ export type ConexaoPar = {
 	getSenders(): EmissorRtp[];
 	getTransceivers(): TransceptorRtp[];
 	getStats(): Promise<{ values(): Iterable<unknown> }>;
+	createAnswer(): Promise<RTCSessionDescriptionInit>;
 	setLocalDescription(descricao?: RTCSessionDescriptionInit): Promise<void>;
 	setRemoteDescription(descricao: RTCSessionDescriptionInit): Promise<void>;
 	addIceCandidate(candidato: RTCIceCandidateInit): Promise<void>;
@@ -209,6 +210,26 @@ export class TransporteP2P implements Transporte {
 		}
 	}
 
+	/**
+	 * Espectador: cria a resposta pedindo Opus em ESTÉREO (`stereo=1`, ver opusEstereo). Medido no Edge: só
+	 * funciona na descrição LOCAL de quem recebe (o decodificador do Chrome nasce mono sem isso); na remota
+	 * de quem envia não muda nada. A libwebrtc lista esta mudança como uso legítimo, ainda permitido
+	 * (kAudioCodecsFmtpOpusStereo). Se um dia o navegador recusar a resposta alterada, usa a original: o som
+	 * volta a ser mono, mas a conexão nunca falha por isso.
+	 */
+	private async respostaEstereo(pc: ConexaoPar): Promise<void> {
+		const resposta = await pc.createAnswer();
+		if (resposta.sdp) {
+			try {
+				await pc.setLocalDescription({ type: 'answer', sdp: opusEstereo(resposta.sdp) });
+				return;
+			} catch {
+				// recusou o SDP alterado: segue com o original
+			}
+		}
+		await pc.setLocalDescription(resposta);
+	}
+
 	private async respostaDoEspectador(espectador: string, d: DadosSinal): Promise<void> {
 		const par = this.saidas.get(espectador);
 		if (!par?.pc) return;
@@ -279,7 +300,7 @@ export class TransporteP2P implements Transporte {
 				await pc.setRemoteDescription(d.sdp);
 				if (entrada.pc !== pc || this.entradas.get(alvo) !== entrada) return;
 				await this.liberarFila(entrada);
-				await pc.setLocalDescription(); // sem argumento: cria a resposta
+				await this.respostaEstereo(pc);
 				if (entrada.pc !== pc || this.entradas.get(alvo) !== entrada || !pc.localDescription) return;
 				this.sinal(alvo, { papel: 'espectador', sdp: copiarDescricao(pc.localDescription) });
 			} catch {

@@ -23,3 +23,4 @@ paths:
   via `setParameters` (perfis em `rtc/qualidade.ts`, que é a fonte única dos números).
 - Fechar a conexão e liberar recursos em `fim_assistir`, na saída da sala ou com `ao_vivo:false`.
 - Testável: lógica de estado em funções puras, com testes em `tests/`.
+- Áudio em estéreo: o espectador cria a resposta com `createAnswer` + `opusEstereo` (`stereo=1` no fmtp do Opus) e, se `setLocalDescription` recusar o SDP alterado, usa a resposta original. Não mexer em outras partes do SDP.

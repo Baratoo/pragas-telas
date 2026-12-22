@@ -13,7 +13,7 @@ diferentes, as duas na **Sala 1**.
 
 | # | Faça | Esperado |
 |---|---|---|
-| 1 | Em A, olhe o topo da sala | Botão roxo "Compartilhar tela" e seletor **Áudio** com "Do navegador" marcado (com nada lembrado). |
+| 1 | Em A, olhe o topo da sala | Botão roxo "Compartilhar tela". (Desde 2026-12-22 o áudio é automático; as opções ficam em **Avançado**: ver "Padrões automáticos".) |
 | 2 | Em A, clique "Compartilhar tela", escolha uma **aba** que esteja tocando vídeo e deixe marcado "Compartilhar áudio da aba" | Aparece a faixa "Você está compartilhando" com o botão vermelho **Parar**. A sua área mostra a aba. **Você não ouve o som duas vezes**: a miniatura é muda e o som da aba continua tocando normal. |
 | 3 | Olhe B (lobby ou sala) | Em tempo real, o nick de A ganha o selo **AO VIVO** roxo-claro **com ícone de som**. |
 | 4 | Em A, clique **Parar** | A faixa some, a área volta ao rato e, em B, o selo AO VIVO some. |
@@ -165,7 +165,7 @@ Anote navegador e versão, e use uma aba. Se o seletor não oferecer áudio para
 
 | # | Faça | Esperado |
 |---|---|---|
-| 1 | A compartilha um jogo ou vídeo de 60 fps, B assiste, A escolhe **Máximo** | "~10 Mbps por pessoa" ao lado do seletor. B vê um corte breve, e a imagem volta nítida. |
+| 1 | A compartilha um jogo ou vídeo de 60 fps, B assiste, A escolhe **Máximo** | "até 10 Mbps por pessoa" ao lado do seletor. B vê um corte breve, e a imagem volta nítida. |
 | 2 | A abre **Detalhes da transmissão** | Uma linha por espectador: resolução da tela, perto de 60 fps, Mbps, limitação e codec (com "hardware" se a placa ajudar). |
 | 3 | Com vários espectadores ou upload fraco, espere mais de 5 s | Se faltar PC ou internet: "Seu PC/Sua internet não está aguentando este preset; troque para Jogo." |
 | 4 | A volta para **Jogo** | Continua nítido, perto de 30 fps, e o aviso some. |
@@ -325,3 +325,29 @@ Em produção isso não é preciso.
 
 Automatizado: `tests/transporte-p2p.test.ts` (o `opusEstereo` só mexe no fmtp do Opus; o espectador pede estéreo na
 própria resposta e, se o navegador recusar o SDP alterado, usa a original). Medição no Edge: docs/DECISOES.md, 8f.
+
+## Padrões automáticos: áudio e Máximo protegido (2026-12-22)
+Nas etapas anteriores, onde se lê "escolha Áudio: Auxiliar / Do navegador / Nenhum", use agora **Avançado**.
+
+### Áudio automático e download do auxiliar (Windows, Chrome/Edge)
+| # | Passo | Esperado |
+|---|---|---|
+| 1 | Perfil novo do navegador (nada lembrado), sem o auxiliar instalado. Entre numa sala | Só o botão "Compartilhar tela" e as qualidades (**Máximo** marcado). Sem seletor de áudio. "Avançado" fechado. |
+| 2 | Clique **Compartilhar tela** e escolha uma aba com som | Compartilha com o áudio do navegador. O `pragas-auxiliar.exe` **baixa sozinho** e abre o bloco com os 3 passos de instalação logo abaixo. |
+| 3 | Pare e compartilhe de novo | Não baixa outra vez. |
+| 4 | Instale pelo exe baixado e clique "Abrir o auxiliar" (ou compartilhe de novo) | O som passa a vir do auxiliar (sem o Discord). |
+| 5 | Recarregue e compartilhe | O auxiliar abre sozinho (automático), sem perguntar nada no site. |
+| 6 | **Avançado** → **Do navegador**, compartilhe | Som do navegador; o auxiliar não abre. Recarregue: continua "Do navegador". |
+| 7 | **Avançado** → **Nenhum**, compartilhe | Sem áudio. **Avançado** → **Automático** volta ao normal. |
+| 8 | **Fallback:** Firefox, ou um Mac/Linux | Nada baixa, nenhum painel do auxiliar. Compartilha como antes. |
+
+### Máximo protegido (precisa de 4 ou 5 pessoas, ou 4 abas em PCs diferentes)
+| # | Passo | Esperado |
+|---|---|---|
+| 1 | A compartilha um jogo em Máximo; B assiste | Detalhes: ~60 fps, até 10 Mbps. Nenhum aviso. |
+| 2 | C entra para assistir | Na faixa de A: "Dividindo o upload entre 3 pessoas: 6,7 Mbps e 60 fps para cada pessoa." B não trava. |
+| 3 | D e E assistem | "…entre 5 pessoas: 4 Mbps e 30 fps…". Ninguém congela; a imagem segue nítida a 30 fps. |
+| 4 | Dois saem | O texto volta para 3 pessoas em até 2 s. |
+| 5 | A limita o upload (ex.: Wi-Fi fraco, ou outro download pesado) | Em ~6 s: "Sua internet está no limite…" com bitrate menor; a imagem fica mais leve em vez de congelar. Tirando o limite, volta aos poucos (~10 s por passo). |
+| 6 | PC sem placa de vídeo (ou H.264 em software) com 3 espectadores | "Seu PC está no limite…" e 30 fps. |
+| 7 | Anote | Upload real de A (speedtest), nº de espectadores e se alguém travou. |

@@ -34,7 +34,7 @@ export const TEXTO_AUXILIAR = {
 	sem_codigo: 'Abra o auxiliar no PC e digite o código que aparece na janela dele.',
 	/** Já conectou antes neste navegador: o site abre o auxiliar sozinho. */
 	desligado_instalado: 'O auxiliar abre sozinho quando você compartilhar (ou clique em "Abrir o auxiliar" para testar o som antes).',
-	desligado_novo: 'Instale o auxiliar no Windows (veja abaixo) e clique em "Abrir o auxiliar". Se o navegador perguntar se pode abrir o Pragas Telas, confirme.',
+	desligado_novo: 'Siga os passos abaixo para instalar o auxiliar e clique em "Abrir o auxiliar". Enquanto isso, vai o som do navegador.',
 	abrindo: 'Abrindo o auxiliar… Se o navegador perguntar se pode abrir o programa, confirme. Se perguntar sobre a rede local, clique em Permitir.',
 	conectando:'Procurando o auxiliar… Se o navegador perguntar sobre acessar a rede local, clique em Permitir.',
 	reconectando: 'O auxiliar desconectou. Tentando de novo… (enquanto isso, sua transmissão vai sem som)',
@@ -46,8 +46,6 @@ export const TEXTO_AUXILIAR = {
 	conectado_tom: 'Conectado (tom de teste).',
 	conectado_sem_discord: 'Conectado. O Discord está fechado: vai o som do PC inteiro.',
 	falha_captura: 'O auxiliar não conseguiu capturar o som e está tentando de novo.',
-	auxiliar_ausente: 'O auxiliar não está conectado: usando o áudio do navegador.',
-	auxiliar_ausente_sem_audio: 'O auxiliar não está conectado: sua tela vai sem som.',
 	auxiliar_nao_abriu: 'O auxiliar não abriu: sua tela vai sem som até ele conectar. Veja o painel do auxiliar.',
 	excluir_navegador: 'Tirar o som deste navegador (para assistir às telas dos outros sem eco)',
 	dica_aba: 'Para mandar o som de uma aba deste navegador, use "Do navegador".',
@@ -61,6 +59,18 @@ export const TEXTO_AUXILIAR = {
 	],
 	instalar_nota: 'Não precisa de administrador nem de .NET. Fica em %LOCALAPPDATA%\\Pragas-Telas e se atualiza sozinho.',
 	sem_arquivo: 'O arquivo do auxiliar ainda não foi publicado neste site.',
+} as const;
+
+/** Áudio no "Avançado". O padrão é o automático. */
+export const TEXTO_AUDIO = {
+	auto: 'Automático',
+	auto_dica: 'Auxiliar (som do PC sem o Discord) se estiver instalado; senão, o som que o navegador captura',
+	navegador: 'Do navegador',
+	navegador_dica: 'Sempre o som que o navegador captura junto com a tela (aba, janela ou tela inteira)',
+	nenhum: 'Nenhum',
+	nenhum_dica: 'Só a imagem',
+	instalar: 'Instalar o auxiliar',
+	instalar_dica: 'Windows: manda o som do PC sem a voz do Discord.',
 } as const;
 
 /** "Baixar o auxiliar (11,1 MB, versão 1.0.0)"; sem versao.json, só o texto do botão. */

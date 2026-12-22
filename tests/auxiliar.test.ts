@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { BASE_MS, BufferPcm, fracaoDoMedidor } from '../src/cliente/auxiliar/buffer';
 import { ConexaoAuxiliar, ESPERA_ABRINDO_MS, ESPERA_ABRIR_MS, ESPERA_PROCURAR_MS, ESPERA_RECONECTAR_MS, ESPERA_RECUSA_MS, permissaoRedeLocal, RECUSAS_ABRINDO, TENTATIVAS_ABRINDO, type EstadoPermissao, type SocketAuxiliar } from '../src/cliente/auxiliar/conexao';
 import { ALFABETO_CODIGO, ESQUEMA_AUXILIAR, FECHAMENTO_AUXILIAR, lerMsgAuxiliar, lerVersaoPublicada, URL_DOWNLOAD_AUXILIAR, URL_VERSAO_AUXILIAR, normalizarCodigo, novoCodigoSessao, PORTA_AUXILIAR, TAMANHO_CODIGO_SESSAO, URL_AUXILIAR, urlIniciar, VERSAO_AUXILIAR } from '../src/cliente/auxiliar/protocolo';
-import { fonteInicial, planoDeAudio } from '../src/cliente/captura';
+import { deveBaixarAuxiliar, ehWindows, fonteInicial, planoDeAudio } from '../src/cliente/captura';
 import { pedeCodigo } from '../src/cliente/ui/telaSala';
 import { textoBaixarAuxiliar, TEXTO_AUXILIAR, textoEstadoAuxiliar } from '../src/cliente/ui/textos';
 
@@ -545,38 +545,54 @@ describe('permissão de rede local (nome muda entre versões do Chrome)', () => 
 const CHROME = { tela: true, audio: true };
 const FIREFOX = { tela: true, audio: false };
 
-describe('fonte de áudio (Nenhum / Do navegador / Auxiliar)', () => {
-	it('sem nada lembrado, igual a antes do auxiliar: "Do navegador" onde há áudio', () => {
-		expect(fonteInicial(null, CHROME)).toBe('navegador');
-		expect(fonteInicial(null, FIREFOX)).toBe('nenhum');
-		expect(fonteInicial('lixo', CHROME)).toBe('navegador');
+describe('áudio automático (auxiliar se disponível, senão o navegador) e o "Avançado"', () => {
+	it('padrão: automático; só "navegador" e "nenhum" escolhidos à mão ficam lembrados', () => {
+		expect(fonteInicial(null)).toBe('auto');
+		expect(fonteInicial('auxiliar')).toBe('auto'); // valor antigo
+		expect(fonteInicial('lixo')).toBe('auto');
+		expect(fonteInicial('navegador')).toBe('navegador');
+		expect(fonteInicial('nenhum')).toBe('nenhum');
 	});
 
-	it('lembra a escolha', () => {
-		expect(fonteInicial('auxiliar', FIREFOX)).toBe('auxiliar');
-		expect(fonteInicial('nenhum', CHROME)).toBe('nenhum');
-		expect(fonteInicial('navegador', FIREFOX)).toBe('nenhum'); // o navegador não captura áudio
+	it('automático com auxiliar disponível: getDisplayMedia com audio:false e a trilha do auxiliar', () => {
+		expect(planoDeAudio('auto', true, CHROME)).toEqual({ pedirAudioNavegador: false, usarAuxiliar: true });
+		expect(planoDeAudio('auto', true, FIREFOX).usarAuxiliar).toBe(true);
 	});
 
-	it('auxiliar conectado: getDisplayMedia com audio:false e a trilha do auxiliar', () => {
-		expect(planoDeAudio('auxiliar', true, CHROME)).toEqual({ pedirAudioNavegador: false, usarAuxiliar: true, aviso: null });
-		// O auxiliar também dá áudio a quem não tem captura de áudio no navegador (Firefox).
-		expect(planoDeAudio('auxiliar', true, FIREFOX).usarAuxiliar).toBe(true);
+	it('FALLBACK: automático sem auxiliar → áudio do navegador, como antes (sem aviso)', () => {
+		expect(planoDeAudio('auto', false, CHROME)).toEqual({ pedirAudioNavegador: true, usarAuxiliar: false });
+		expect(planoDeAudio('auto', false, FIREFOX)).toEqual({ pedirAudioNavegador: false, usarAuxiliar: false });
 	});
 
-	it('FALLBACK: auxiliar escolhido mas ausente → áudio do navegador, com aviso', () => {
-		expect(planoDeAudio('auxiliar', false, CHROME)).toEqual({ pedirAudioNavegador: true, usarAuxiliar: false, aviso: 'auxiliar_ausente' });
-		expect(planoDeAudio('auxiliar', false, FIREFOX)).toEqual({ pedirAudioNavegador: false, usarAuxiliar: false, aviso: 'auxiliar_ausente_sem_audio' });
-		expect(TEXTO_AUXILIAR.auxiliar_ausente).toMatch(/áudio do navegador/);
-	});
-
-	it('"Do navegador" e "Nenhum" seguem como antes, com ou sem auxiliar', () => {
-		for (const conectado of [true, false]) {
-			expect(planoDeAudio('navegador', conectado, CHROME)).toEqual({ pedirAudioNavegador: true, usarAuxiliar: false, aviso: null });
-			expect(planoDeAudio('nenhum', conectado, CHROME)).toEqual({ pedirAudioNavegador: false, usarAuxiliar: false, aviso: null });
+	it('"Do navegador" e "Nenhum" (Avançado) nunca usam o auxiliar', () => {
+		for (const disponivel of [true, false]) {
+			expect(planoDeAudio('navegador', disponivel, CHROME)).toEqual({ pedirAudioNavegador: true, usarAuxiliar: false });
+			expect(planoDeAudio('nenhum', disponivel, CHROME)).toEqual({ pedirAudioNavegador: false, usarAuxiliar: false });
 		}
 	});
 
+	it('Windows pelo sistema (userAgentData ou "Windows NT"), não pelo navegador', () => {
+		expect(ehWindows({ userAgent: 'x', userAgentData: { platform: 'Windows' } })).toBe(true);
+		expect(ehWindows({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Firefox/140.0' })).toBe(true);
+		expect(ehWindows({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)', userAgentData: { platform: 'macOS' } })).toBe(false);
+		expect(ehWindows({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64)' })).toBe(false);
+	});
+
+	it('baixa o auxiliar sozinho só no automático, no Windows, publicado, sem auxiliar e uma vez', () => {
+		const base = { fonte: 'auto' as const, disponivel: false, windows: true, publicado: true, jaBaixou: false };
+		expect(deveBaixarAuxiliar(base)).toBe(true);
+		expect(deveBaixarAuxiliar({ ...base, disponivel: true })).toBe(false);
+		expect(deveBaixarAuxiliar({ ...base, windows: false })).toBe(false);
+		expect(deveBaixarAuxiliar({ ...base, publicado: false })).toBe(false);
+		expect(deveBaixarAuxiliar({ ...base, jaBaixou: true })).toBe(false);
+		expect(deveBaixarAuxiliar({ ...base, fonte: 'navegador' })).toBe(false);
+	});
+
+	it('a tela principal não tem mais o seletor de áudio: ele fica no "Avançado"', () => {
+		const tela = lerArquivo('src/cliente/ui/telaSala.ts');
+		expect(tela).toMatch(/const linhaCompartilhar = el\('div', \{ class: 'compartilhar-linha' \}, botaoCompartilhar\);/);
+		expect(tela).toMatch(/el\('summary', \{ class: 'discreto' \}, 'Avançado'\)/);
+	});
 	it('textos do estado: o que está sendo excluído, Discord fechado e tom de teste', () => {
 		expect(textoEstadoAuxiliar('conectado', { fonte: 'wasapi', excluindo: 'Discord.exe', discords: 1, navegador: null }, null)).toBe('Conectado: som do PC sem o Discord.');
 		expect(textoEstadoAuxiliar('conectado', { fonte: 'wasapi', excluindo: 'DiscordPTB.exe', discords: 2, navegador: null }, null)).toMatch(/sem o DiscordPTB.*2 Discords/);

@@ -53,8 +53,8 @@ transmissão** (jogo, vídeo, aba). Sem microfone, sem chat, sem contas.
 - Front em TypeScript com Vite.
 - WebRTC P2P em mesh. O espectador só conecta a quem clicou "Assistir" (sob demanda).
 - Captura com `getDisplayMedia`: **áudio apenas da transmissão, nunca microfone**
-  (`getUserMedia` proibido). Seletor "Áudio": Nenhum / Do navegador (padrão onde há áudio) /
-  Auxiliar (sem Discord). Com o auxiliar, `getDisplayMedia` vai com `audio: false`, e o som vem
+  (`getUserMedia` proibido). Áudio automático: auxiliar se instalado/conectado, senão o do navegador;
+  em "Avançado", Nenhum / Do navegador. Com o auxiliar, `getDisplayMedia` vai com `audio: false`, e o som vem
   do auxiliar nativo. Sem auxiliar, tudo funciona como antes (fallback obrigatório).
 - Auxiliar nativo (`auxiliar/`, C# .NET 8, Windows): WebSocket **só em 127.0.0.1:47913**, Origin do site
   (localhost só com `--dev`) + código da sessão. Protocolo em docs/AUXILIAR.md, espelhado em

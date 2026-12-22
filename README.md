@@ -9,19 +9,20 @@ Roda na Cloudflare (Worker + Durable Object, plano gratuito). O vídeo vai diret
 ## Para quem usa
 1. Abra o link do site no **Chrome ou Edge** do computador (para assistir, qualquer navegador serve, até no celular).
 2. Digite seu nick e o código do servidor, se houver.
-3. Entre numa sala, escolha o **Áudio** e clique em **Compartilhar tela**.
+3. Entre numa sala e clique em **Compartilhar tela**. O áudio é automático: o do auxiliar, se instalado,
+   senão o do navegador. Para trocar, abra **Avançado** (Nenhum / Do navegador).
 
 ### Áudio
 | Opção | O que vai | Quando usar |
 |---|---|---|
 | Nenhum | Só a imagem | |
 | Do navegador | O som que o Chrome/Edge captura com a tela (aba, janela ou tela inteira) | Para o som de uma **aba** |
-| Auxiliar (sem Discord) | O som do PC inteiro, **menos o Discord** e menos este navegador | Para **jogos e programas**, sem levar a voz da call |
+| Auxiliar (automático, quando instalado) | O som do PC inteiro, **menos o Discord** e menos este navegador | Para **jogos e programas**, sem levar a voz da call |
 
 ### Auxiliar de áudio (Windows 10 e 11)
 Um programinha que manda o som do PC, sem o Discord, para a sua transmissão.
 
-1. Na sala, escolha **Áudio: Auxiliar** e clique em **Baixar o auxiliar**. Abra o arquivo baixado.
+1. No Windows, o 1º **Compartilhar tela** baixa o auxiliar sozinho (ou: **Avançado** → **Instalar o auxiliar**). Abra o arquivo baixado.
    Se o navegador disser que o arquivo não é baixado com frequência, escolha **Manter**.
 2. Se aparecer **"O Windows protegeu o computador"** (SmartScreen), clique em **Mais informações** e depois em
    **Executar assim mesmo**. O aviso aparece porque o programa não tem assinatura digital paga.

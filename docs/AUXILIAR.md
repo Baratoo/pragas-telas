@@ -4,12 +4,12 @@ Programa nativo que manda para o site o som do PC **menos o Discord**. Assim a t
 som do jogo ou do vídeo sem a voz da call. Fica em `auxiliar/` (C#, .NET 8) e usa o loopback por processo do WASAPI
 (ver `auxiliar/README.md`).
 
-O site funciona igual sem o auxiliar. O auxiliar só entra quando a pessoa escolhe
-**Áudio: Auxiliar (sem Discord)** na sala.
+O site funciona igual sem o auxiliar. Com ele instalado, o áudio da transmissão vem dele sozinho
+(automático); sem ele, vai o áudio do navegador, como antes.
 
 ## Como roda (fase 2, etapa 2)
 - **Aberto pelo site.** O auxiliar registra o endereço `pragas://` no Windows, em `HKCU\Software\Classes\pragas`
-  (só para o usuário atual, sem administrador). Com "Auxiliar" escolhido, o clique em **Compartilhar tela** abre
+  (só para o usuário atual, sem administrador). No automático, com o auxiliar instalado, o clique em **Compartilhar tela** abre
   `pragas://iniciar?token=<código>`. O site gera um código novo de 16 caracteres a cada abertura e conecta sozinho.
   - Na 1ª vez, o Chrome/Edge pergunta se pode abrir o Pragas Telas (dá para marcar "sempre permitir").
   - O site só abre o `pragas://` sozinho depois que o auxiliar já conectou uma vez neste navegador
@@ -141,16 +141,19 @@ O protocolo fica em `auxiliar/Servidor.cs` e `auxiliar/Handshake.cs` (auxiliar) 
 (site). `tests/auxiliar.test.ts` confere que porta, versão e códigos são iguais nos dois lados.
 
 ## No site
-- **Seletor "Áudio":** Nenhum, Do navegador (como antes) ou Auxiliar (sem Discord). A escolha fica lembrada.
-  Sem nada lembrado, o padrão é o de antes: "Do navegador" onde há áudio, senão "Nenhum".
-- **Compartilhar com "Auxiliar":**
+- **Áudio automático (2026-12-22):** não há mais seletor na tela principal. Auxiliar se estiver conectado ou
+  instalado neste navegador; senão o do navegador (onde há áudio), senão nenhum. Em **Avançado** (abaixo da
+  qualidade): Automático / Do navegador / Nenhum, lembrado só quando escolhido à mão, e "Instalar o auxiliar".
+- **Sem o auxiliar, no Windows:** o 1º compartilhar no automático baixa o `.exe` sozinho (uma vez por navegador,
+  só se o exe estiver publicado) e abre o bloco com os 3 passos de instalação no mesmo lugar. A tela vai com o
+  áudio do navegador enquanto isso.
+- **Compartilhar com o auxiliar:**
   - conectado: usa o auxiliar;
   - não conectado, mas já instalado neste navegador: o mesmo clique chama o `getDisplayMedia` (primeiro) e abre o
     `pragas://`. A trilha entra na transmissão em silêncio e o som começa quando o auxiliar conecta (estado
     "Abrindo…", tentativas a cada 0,5 s por até ~20 s);
   - ao parar, o site manda `encerrar` e o auxiliar fecha.
-- **Fallback:** se "Auxiliar" estiver escolhido, mas o auxiliar não estiver conectado nem instalado, o site usa o
-  áudio do navegador e avisa. No Firefox e no Safari, a tela vai sem som.
+- **Fallback:** sem o auxiliar conectado nem instalado, o site usa o áudio do navegador, sem aviso. No Firefox e no Safari, a tela vai sem som.
 - **Transmissão com o auxiliar:** o vídeo vem do `getDisplayMedia` com `audio: false`, e o áudio vem desta trilha:
   WebSocket → AudioWorklet (`src/cliente/auxiliar/processador.ts`) → `MediaStreamAudioDestinationNode` → `MediaStreamTrack`.
   A trilha **nunca** vai para o alto-falante, para quem compartilha não ouvir o som duas vezes.

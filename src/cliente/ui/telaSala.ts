@@ -10,7 +10,7 @@ import { estimativaUpload, type Qualidade } from '../rtc/qualidade';
 import type { EstadoAssistir } from '../rtc/transporte';
 import { el, iconeSom } from './dom';
 import { itemMembro } from './telaLobby';
-import { textoBaixarAuxiliar, textoEstadoAuxiliar, TEXTO_AUXILIAR, TEXTO_SALA } from './textos';
+import { textoBaixarAuxiliar, textoEstadoAuxiliar, TEXTO_AUDIO, TEXTO_AUXILIAR, TEXTO_SALA } from './textos';
 
 export type AcoesSala = {
 	aoSair(): void;
@@ -22,6 +22,8 @@ export type AcoesSala = {
 	aoConectarAuxiliar(codigo: string): void;
 	/** "Abrir o auxiliar" (pragas://). Chamado direto do clique. */
 	aoAbrirAuxiliar(): void;
+	/** "Instalar o auxiliar" no Avançado: baixa o exe e mostra os 3 passos. Chamado direto do clique. */
+	aoInstalarAuxiliar(): void;
 	/** Caixa "Tirar o som deste navegador". */
 	aoExcluirNavegador(sim: boolean): void;
 	/** Slider de sincronia: atraso do áudio do auxiliar, em ms. */
@@ -58,8 +60,12 @@ export type TelaSala = {
 	 * `texto` troca o aviso (o auxiliar também manda o som do navegador).
 	 */
 	modoEco(ativo: boolean, texto?: string): void;
-	/** Marca a fonte de áudio escolhida e mostra o painel do auxiliar quando for ela. */
+	/** Marca a preferência de áudio no Avançado. */
 	fonteAudio(f: FonteAudio): void;
+	/** Mostra ou esconde o painel do auxiliar (o main decide: automático, Windows, auxiliar conhecido). */
+	painelAuxiliar(visivel: boolean): void;
+	/** Abre os 3 passos de instalação (logo depois do download). */
+	mostrarInstalacao(): void;
 	/** Estado da conexão com o auxiliar. `instalado`: já conectou antes neste navegador. */
 	auxiliar(estado: EstadoAuxiliar, info: InfoAuxiliar | null, erroCaptura: string | null, instalado: boolean): void;
 	/** Medidor de nível do áudio do auxiliar (chega a cada 100 ms). */
@@ -202,28 +208,27 @@ export function criarTelaSala(acoes: AcoesSala, cap: Capacidade): TelaSala {
 	// ---------- controles de compartilhar ----------
 	const botaoCompartilhar = el('button', { type: 'button', class: 'botao botao-primario' }, 'Compartilhar tela');
 	const statusCaptura = el('p', { class: 'status status-captura', role: 'status' });
-	let fonte: FonteAudio = cap.audio ? 'navegador' : 'nenhum';
+	let fonte: FonteAudio = 'auto';
 	botaoCompartilhar.addEventListener('click', () => acoes.aoCompartilhar(fonte));
+	const linhaCompartilhar = el('div', { class: 'compartilhar-linha' }, botaoCompartilhar);
 
-	// Seletor "Áudio": Nenhum / Do navegador / Auxiliar (sem Discord).
+	// "Avançado" (fechado): o áudio é automático (auxiliar se disponível, senão o do navegador).
 	const opcoesAudio: Record<FonteAudio, HTMLButtonElement> = {
-		nenhum: el('button', { type: 'button', class: 'segmento', 'aria-pressed': 'false', title: 'Só a imagem' }, 'Nenhum'),
-		navegador: el(
-			'button',
-			{ type: 'button', class: 'segmento', 'aria-pressed': 'false', title: 'O som que o navegador captura junto com a tela (aba, janela ou tela inteira)' },
-			'Do navegador',
-		),
-		auxiliar: el('button', { type: 'button', class: 'segmento', 'aria-pressed': 'false', title: 'O som do PC, menos o Discord (precisa do auxiliar aberto no Windows)' }, 'Auxiliar (sem Discord)'),
+		auto: el('button', { type: 'button', class: 'segmento', 'aria-pressed': 'false', title: TEXTO_AUDIO.auto_dica }, TEXTO_AUDIO.auto),
+		navegador: el('button', { type: 'button', class: 'segmento', 'aria-pressed': 'false', title: TEXTO_AUDIO.navegador_dica }, TEXTO_AUDIO.navegador),
+		nenhum: el('button', { type: 'button', class: 'segmento', 'aria-pressed': 'false', title: TEXTO_AUDIO.nenhum_dica }, TEXTO_AUDIO.nenhum),
 	};
 	opcoesAudio.navegador.disabled = !cap.audio;
-	for (const f of ['nenhum', 'navegador', 'auxiliar'] as const) opcoesAudio[f].addEventListener('click', () => acoes.aoFonteAudio(f));
-	const linhaCompartilhar = el(
-		'div',
-		{ class: 'compartilhar-linha' },
-		botaoCompartilhar,
-		el('div', { class: 'qualidade', role: 'group', 'aria-label': 'Áudio da sua transmissão' }, el('span', { class: 'discreto' }, 'Áudio:'), opcoesAudio.nenhum, opcoesAudio.navegador, opcoesAudio.auxiliar),
+	for (const f of ['auto', 'navegador', 'nenhum'] as const) opcoesAudio[f].addEventListener('click', () => acoes.aoFonteAudio(f));
+	const botaoInstalar = el('button', { type: 'button', class: 'botao botao-pequeno' }, TEXTO_AUDIO.instalar);
+	botaoInstalar.addEventListener('click', () => acoes.aoInstalarAuxiliar());
+	const avancado = el(
+		'details',
+		{ class: 'auxiliar-manual avancado' },
+		el('summary', { class: 'discreto' }, 'Avançado'),
+		el('div', { class: 'qualidade', role: 'group', 'aria-label': 'Áudio da sua transmissão' }, el('span', { class: 'discreto' }, 'Áudio:'), opcoesAudio.auto, opcoesAudio.navegador, opcoesAudio.nenhum),
+		el('div', { class: 'auxiliar-linha' }, botaoInstalar, el('span', { class: 'discreto' }, TEXTO_AUDIO.instalar_dica)),
 	);
-
 	// Painel do auxiliar: estado, código, medidor e sincronia. Fica visível durante a transmissão.
 	const pontoAuxiliar = el('span', { class: 'auxiliar-ponto', 'aria-hidden': 'true' });
 	const textoAuxiliar = el('span', {});
@@ -315,6 +320,7 @@ export function criarTelaSala(acoes: AcoesSala, cap: Capacidade): TelaSala {
 				linhaCompartilhar,
 				painelAuxiliar,
 				seletorQualidade,
+				avancado,
 				!cap.audio && el('p', { class: 'discreto' }, 'Compartilhar com áudio só funciona no Chrome/Edge do computador.'),
 				statusCaptura,
 			)
@@ -611,8 +617,15 @@ export function criarTelaSala(acoes: AcoesSala, cap: Capacidade): TelaSala {
 		},
 		fonteAudio(f) {
 			fonte = f;
-			for (const k of ['nenhum', 'navegador', 'auxiliar'] as const) opcoesAudio[k].setAttribute('aria-pressed', String(k === f));
-			painelAuxiliar.hidden = f !== 'auxiliar';
+			for (const k of ['auto', 'navegador', 'nenhum'] as const) opcoesAudio[k].setAttribute('aria-pressed', String(k === f));
+		},
+		painelAuxiliar(visivel) {
+			painelAuxiliar.hidden = !visivel;
+		},
+		mostrarInstalacao() {
+			instalar.hidden = false;
+			instalar.open = true;
+			instalar.scrollIntoView({ block: 'nearest' });
 		},
 		auxiliar(estado, info, erroCaptura, instalado) {
 			textoAuxiliar.textContent = textoEstadoAuxiliar(estado, info, erroCaptura, instalado);

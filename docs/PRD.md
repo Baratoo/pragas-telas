@@ -14,13 +14,14 @@ Grupo pequeno de amigos (uns 10 a 20). Sem contas: cada pessoa entra com um nick
 3. Cai no lobby: 4 salas fixas, de "Sala 1" a "Sala 4". Cada sala mostra quem está nela e quem está ao vivo.
 4. Entra numa sala (máximo de 6 pessoas).
 5. Na sala pode:
-   - compartilhar a própria tela (botão "Compartilhar"; para parar, "Parar"), com a
-     o seletor "Áudio": Nenhum, Do navegador (o padrão onde há áudio) ou Auxiliar (sem Discord),
-     que usa o auxiliar nativo do Windows (docs/AUXILIAR.md);
+   - compartilhar a própria tela (botão "Compartilhar"; para parar, "Parar"). O áudio é automático:
+     o auxiliar nativo do Windows (docs/AUXILIAR.md) se estiver instalado, senão o do navegador. Sem o
+     auxiliar, no Windows, o site baixa o instalador e mostra os 3 passos. Em "Avançado": Nenhum / Do navegador;
    - ajustar o volume ou silenciar cada tela que assiste (a própria miniatura sempre fica muda);
    - clicar em "Assistir" na tela de quem está ao vivo;
    - ampliar uma tela (tela cheia);
-   - escolher a qualidade: "texto" (nitidez), "jogo" (fluidez) ou "máximo" (1080p a 60 fps).
+   - escolher a qualidade: "texto" (nitidez), "jogo" (fluidez) ou "máximo" (1080p a 60 fps, o padrão,
+     com o upload dividido entre os espectadores; ver docs/DECISOES.md, 8g).
 6. Sai da sala e volta ao lobby.
 
 ## O que FAZ

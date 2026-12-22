@@ -5,11 +5,12 @@ import './ui/tema.css';
 import './ui/estilo.css';
 import type { IdSala, MsgLobby, SalaLobby } from '../compartilhado/protocolo';
 import { ControleAuxiliar } from './auxiliar/controle';
-import { lerVersaoPublicada, URL_VERSAO_AUXILIAR } from './auxiliar/protocolo';
-import { Captura, capacidade, detectarSuporteAudio, fonteInicial, planoDeAudio, type DispositivosMidia, type FonteAudio, type PlanoAudio, type ResultadoCaptura } from './captura';
+import { lerVersaoPublicada, URL_DOWNLOAD_AUXILIAR, URL_VERSAO_AUXILIAR } from './auxiliar/protocolo';
+import { Captura, capacidade, detectarSuporteAudio, deveBaixarAuxiliar, ehWindows, fonteInicial, planoDeAudio, type DispositivosMidia, type FonteAudio, type PlanoAudio, type ResultadoCaptura } from './captura';
 import { Conexao } from './conexao';
 import { detectarCodecEficiente } from './rtc/codecs';
 import { textoEstatistica, textoSobrecarga, VigiaSobrecarga } from './rtc/estatisticas';
+import { PISO_POR_ESPECTADOR, textoProtecao } from './rtc/orcamento';
 import { TransporteP2P, type ConexaoPar } from './rtc/p2p';
 import type { Transporte } from './rtc/transporte';
 import { ehQualidade, QUALIDADE_PADRAO, type Qualidade } from './rtc/qualidade';
@@ -68,11 +69,55 @@ if (matchMedia('(hover: none) and (pointer: coarse)').matches) cap.tela = false;
 /** Sala em que a captura atual começou: trocar ou sair dela encerra a captura. */
 let salaDaCaptura: IdSala | null = null;
 
-// ---------- áudio da transmissão: nenhum, do navegador ou do auxiliar nativo ----------
-const CHAVE_FONTE_AUDIO = 'pragas-telas:fonte-audio';
+// ---------- áudio da transmissão: automático (auxiliar ou navegador); "Avançado": navegador ou nenhum ----------
+const CHAVE_FONTE_AUDIO = 'pragas-telas:audio';
+/** Já baixou o auxiliar uma vez neste navegador: não baixa sozinho de novo. */
+const CHAVE_BAIXADO = 'pragas-telas:auxiliar-baixado';
+const windows = ehWindows(navigator as Navigator & { userAgentData?: { platform?: string } });
+let fonteAtual: FonteAudio = 'auto';
+/** O /auxiliar/versao.json existe (o exe foi publicado neste site). */
+let auxiliarPublicado = false;
+/** Pediu para ver a instalação (baixou agora, ou clicou em "Instalar" no Avançado). */
+let mostrarInstalacao = false;
+function lerChave(k: string): string | null {
+	try {
+		return localStorage.getItem(k);
+	} catch {
+		return null;
+	}
+}
+function gravarChave(k: string, v: string | null): void {
+	try {
+		if (v === null) localStorage.removeItem(k);
+		else localStorage.setItem(k, v);
+	} catch {
+		// sem storage
+	}
+}
+
+/** O painel do auxiliar aparece no automático, no Windows, quando ele já é conhecido ou está sendo instalado. */
+function atualizarPainelAuxiliar(): void {
+	const conhecido = auxiliar.instalado || auxiliar.estado !== 'desligado' || mostrarInstalacao || lerChave(CHAVE_BAIXADO) !== null;
+	sala.painelAuxiliar(fonteAtual === 'auto' && windows && cap.tela && conhecido);
+}
+
+/** Baixa o exe (precisa do clique: chame direto dele) e mostra os 3 passos no painel. */
+function baixarAuxiliar(): void {
+	const a = document.createElement('a');
+	a.href = URL_DOWNLOAD_AUXILIAR;
+	a.download = 'pragas-auxiliar.exe';
+	a.click();
+	gravarChave(CHAVE_BAIXADO, new Date().toISOString());
+	mostrarInstalacao = true;
+	sala.mostrarInstalacao();
+	atualizarPainelAuxiliar();
+}
 const auxiliar = new ControleAuxiliar(
 	{
-		estado: (e, info, erro) => sala.auxiliar(e, info, erro, auxiliar.instalado),
+		estado: (e, info, erro) => {
+			sala.auxiliar(e, info, erro, auxiliar.instalado);
+			atualizarPainelAuxiliar();
+		},
 		nivel: (m) => sala.nivelAuxiliar(m),
 	},
 	// Programa externo: o Chrome/Edge pergunta antes de abrir (com "sempre permitir") e não sai da página.
@@ -83,16 +128,15 @@ const auxiliar = new ControleAuxiliar(
 /** A cópia da faixa do auxiliar usada pela transmissão atual (parada ao parar de compartilhar). */
 let audioAuxiliar: MediaStreamTrack | null = null;
 
-/** `clique`: veio do seletor (gesto do usuário), então pode conectar e pedir permissão. */
+/** `clique`: veio do "Avançado" (gesto do usuário), então pode conectar e pedir permissão. */
 function definirFonte(f: FonteAudio, clique: boolean): void {
+	fonteAtual = f;
 	sala.fonteAudio(f);
-	try {
-		localStorage.setItem(CHAVE_FONTE_AUDIO, f);
-	} catch {
-		// sem storage
-	}
-	if (f !== 'auxiliar') {
-		// Trocou de fonte: o auxiliar aberto pelo site fecha (salvo durante uma transmissão com ele).
+	// Só grava a escolha feita à mão: o automático é o padrão e não prende ninguém.
+	if (clique) gravarChave(CHAVE_FONTE_AUDIO, f === 'auto' ? null : f);
+	atualizarPainelAuxiliar();
+	if (f !== 'auto' || !windows) {
+		// Sem auxiliar: o aberto pelo site fecha (salvo durante uma transmissão com ele).
 		if (!audioAuxiliar) auxiliar.encerrar();
 		return auxiliar.desligar();
 	}
@@ -164,13 +208,15 @@ const sala = criarTelaSala(
 		},
 		aoCompartilhar(fonte) {
 			// Chamado direto do clique: getDisplayMedia roda sem nenhum await antes.
-			// Sem o auxiliar (nem conectado, nem instalado para abrir agora), "auxiliar" cai no áudio do
-			// navegador (fallback obrigatório).
-			const abrirAgora = fonte === 'auxiliar' && !auxiliar.ativo && auxiliar.instalado;
-			const plano = planoDeAudio(fonte, auxiliar.ativo || abrirAgora, cap);
+			// Automático: o auxiliar se estiver conectado ou instalado; senão o áudio do navegador (fallback).
+			const disponivel = windows && (auxiliar.ativo || auxiliar.instalado);
+			const abrirAgora = fonte === 'auto' && disponivel && !auxiliar.ativo;
+			const plano = planoDeAudio(fonte, disponivel, cap);
 			const promessa = captura.iniciar(plano.pedirAudioNavegador);
-			// Depois do getDisplayMedia, ainda no mesmo clique: abre o auxiliar pelo pragas://.
+			// Depois do getDisplayMedia, ainda no mesmo clique: abre o auxiliar pelo pragas://, ou baixa o
+			// instalador (só na 1ª vez) e mostra os 3 passos. A transmissão segue com o áudio do navegador.
 			if (abrirAgora) auxiliar.abrir();
+			else if (deveBaixarAuxiliar({ fonte, disponivel, windows, publicado: auxiliarPublicado, jaBaixou: lerChave(CHAVE_BAIXADO) !== null })) baixarAuxiliar();
 			auxiliar.retomar();
 			sala.ocupado(true);
 			sala.status('');
@@ -188,6 +234,9 @@ const sala = criarTelaSala(
 		},
 		aoAbrirAuxiliar() {
 			auxiliar.abrir();
+		},
+		aoInstalarAuxiliar() {
+			baixarAuxiliar();
 		},
 		aoExcluirNavegador(sim) {
 			auxiliar.definirExcluirNavegador(sim);
@@ -222,7 +271,12 @@ async function medirEnvio(): Promise<void> {
 	sala.detalhes([...leituras].map(([id, e]) => ({ id, texto: textoEstatistica(e) })));
 	for (const [id, e] of leituras) console.debug('[envio]', id, e);
 	const causa = vigia.avaliar(leituras, performance.now());
-	sala.sobrecarga(causa && textoSobrecarga(causa, transporte.qualidadeAtual()));
+	// Com a proteção agindo, o "limitado pela internet" costuma ser o nosso próprio teto: mostra o que ela fez.
+	// O aviso de trocar de preset só aparece quando nem a proteção resolve (já no piso, ou o PC no limite).
+	const lim = salaDaCaptura === null ? null : transporte.protecao();
+	const protecao = lim && textoProtecao(lim);
+	const semSaida = !protecao || lim.maxBitrate <= PISO_POR_ESPECTADOR || lim.motivo === 'pc';
+	sala.sobrecarga(causa && semSaida ? textoSobrecarga(causa, transporte.qualidadeAtual()) : protecao);
 }
 setInterval(() => void medirEnvio(), 2000);
 
@@ -257,7 +311,6 @@ function tratarCaptura(r: ResultadoCaptura, onde: IdSala | null, plano: PlanoAud
 			}
 			salaDaCaptura = atual;
 			const avisos: string[] = r.avisos.map((a) => TEXTO_CAPTURA[a]);
-			if (plano.aviso) avisos.push(TEXTO_AUXILIAR[plano.aviso]);
 			// Auxiliar: vídeo do getDisplayMedia (pedido com audio:false) + a trilha do auxiliar.
 			const faixaAuxiliar = plano.usarAuxiliar ? auxiliar.faixaParaTransmitir() : null;
 			if (plano.usarAuxiliar && !faixaAuxiliar) avisos.push(TEXTO_AUXILIAR.auxiliar_nao_abriu); // caiu com o seletor aberto
@@ -468,11 +521,13 @@ addEventListener('pagehide', () => {
 		.then(async (r) => {
 			// O Worker responde index.html (SPA) para o que não existe: JSON inválido = não publicado.
 			const v = r.ok ? lerVersaoPublicada(await r.text()) : null;
+			auxiliarPublicado = v !== null;
 			sala.versaoAuxiliar(v, v !== null);
 		})
 		.catch(() => sala.versaoAuxiliar(null, true)); // sem rede agora: deixa o link, que pode funcionar depois
 	sala.auxiliar(auxiliar.estado, null, null, auxiliar.instalado);
-	definirFonte(fonteInicial(salva, cap), false);
+	gravarChave('pragas-telas:fonte-audio', null); // a chave antiga, gravada sozinha antes do automático
+	definirFonte(fonteInicial(salva), false);
 }
 
 atualizarDestino();

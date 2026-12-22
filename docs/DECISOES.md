@@ -158,7 +158,7 @@ Confira de novo antes de mudanças grandes, porque os planos mudam.
     aceitaram `"window"` sem erro, mas isso não prova que respeitam: a janela **pode** sair com o som
     do sistema inteiro (com a call). Só o roteiro manual de docs/TESTES.md responde. Aba é a opção segura.
 - **Máximo:** `motion`, 60 fps, teto de 10 Mbps por espectador, resolução da captura (4K → 1440p),
-  `maintain-resolution`. Com 5 espectadores, são até 50 Mbps de upload. O padrão continua Jogo.
+  `maintain-resolution`. Com 5 espectadores, seriam até 50 Mbps de upload. Desde 2026-12-22 é o padrão, com a proteção da seção 8g.
 - **Captura:** pede `frameRate: { ideal: 60 }` em todos os presets (o limite de cada um é do emissor),
   para trocar de preset sem escolher a tela de novo. Largura e altura nunca são pedidas.
 - **Codec em hardware, só no Máximo:** `mediaCapabilities.encodingInfo` (tipo `webrtc`) em 1080p60.
@@ -285,6 +285,54 @@ Protocolo e segurança: docs/AUXILIAR.md.
   original. O som cai para mono, mas a conexão não falha (há teste).
 - **Custo:** o Opus em estéreo usa mais banda que o mono (dezenas de kbps, pouco perto do vídeo). Todo receptor já
   precisa decodificar estéreo (RFC 7587, 6.1). Vale também para "Do navegador" (aba e janela).
+
+## 8g. Padrões: áudio automático e Máximo protegido (2026-12-22)
+- **Áudio automático.** Sem seletor na tela principal: auxiliar se conectado ou instalado (Windows), senão o do
+  navegador, como antes (fallback). "Nenhum" e "Do navegador" ficam em **Avançado** e só são lembrados quando
+  escolhidos à mão; a chave antiga (`pragas-telas:fonte-audio`) é apagada, para quem tinha "Do navegador" por padrão
+  passar ao automático.
+- **Download automático.** No automático, no Windows, sem auxiliar e com o exe publicado (`/auxiliar/versao.json`
+  válido), o 1º compartilhar baixa o exe (âncora com `download`, no mesmo clique, depois do `getDisplayMedia`) e abre
+  o bloco "Instalar" com os 3 passos. **Uma vez por navegador** (`pragas-telas:auxiliar-baixado`): baixar a cada clique
+  encheria a pasta Downloads. Depois, "Avançado" → "Instalar o auxiliar" baixa de novo.
+- **Máximo por padrão, com orçamento de envio** (`rtc/orcamento.ts`). Em mesh, cada espectador é uma cópia
+  codificada a mais no mesmo upload, e cada conexão estima a banda sozinha, sem saber das outras.
+  Medido no Edge (RTX 5060 Ti, fonte 1080p60 com movimento, ruído e texto, conexões locais; 15 s de aquecimento e 6 s
+  de medição):
+
+  | Cenário | fps | Mbps por cópia | ms por quadro | QP |
+  |---|---|---|---|---|
+  | H.264 hw, 10 M/60, 1 espectador | 57,7 | 8,4 | 4,5 | 44,6 |
+  | H.264 hw, 10 M/60, 4 espectadores | 57,8 | 10 (40 no total) | 7,7 | 43 |
+  | H.264, 6 M/60 · 4 M/60 · 4 M/30 | 59 · 57 · 30 | | | 47,3 · 50,1 · 46,3 |
+  | H.264, 2,5 M/60 | caiu para 31 | | | 51 (e "bandwidth", pelo próprio teto) |
+  | VP8 software, 10 M/60, 1 · 3 espectadores | 56,5 · 41 | 9,9 · 7,4 | 8,5 · 23,3 | |
+  | VP8 software, 5 M/30, 3 espectadores | 26,4 | | 17,5 | |
+
+  Conclusões: com placa de vídeo, o gargalo é o **upload** (4 × 10 = 40 Mbps), não o PC. Sem codificador em
+  hardware, 3 cópias a 60 fps passam do tempo de um quadro (16,7 ms), e o navegador **não** acusa "cpu"
+  (`qualityLimitationReason` ficou "none"). Abaixo de ~5 Mbps por cópia, 30 fps dá imagem melhor (QP menor) que 60.
+  E "bandwidth" aparece também por causa do nosso próprio `maxBitrate`, então não serve de sinal.
+- **O que foi escolhido:**
+  - **Orçamento total de 20 Mbps** dividido entre os espectadores, com o preset como teto e piso de 2 Mbps:
+    Máximo dá 10 / 10 / 6,7 / 5 / 4 / 3,3 Mbps para 1 a 6 espectadores. 20 Mbps cabe na fibra comum de
+    upload (é o dobro do Máximo antigo para 1 pessoa) e evita os 40-60 Mbps que derrubavam todo mundo junto.
+    Jogo só é dividido a partir de 5 pessoas; Texto, nunca.
+  - **30 fps abaixo de 5 Mbps por cópia** (medido acima).
+  - **Internet:** sinal = `availableOutgoingBitrate` do par de candidatos escolhido, que é a estimativa real de
+    cada conexão. Abaixo de 90% do teto em 3 leituras seguidas (~6 s), numa conexão com mais de 20 s (antes disso a
+    estimativa ainda está subindo), o total vira 85% da soma das estimativas. Solta +15% a cada 5 leituras com
+    sobra de 20%, até os 20 Mbps.
+  - **PC:** codificar um quadro levando mais de 85% do tempo de um quadro (`totalEncodeTime`/`framesEncoded`),
+    ou "cpu", em 3 leituras → 30 fps até trocar de preset ou parar (sem oscilar).
+  - Espectador novo ou saindo recalcula na hora, em todas as conexões (`setParameters`, sem renegociar).
+  - Na faixa de quem compartilha: "Dividindo o upload entre 4 pessoas: 5 Mbps e 60 fps para cada pessoa." (ou
+    "Sua internet está no limite…" / "Seu PC está no limite…"). O aviso de trocar de preset só aparece quando
+    nem isso resolve (já no piso, ou o PC no limite).
+- **Descartado:** simulcast/SVC (precisa de SFU para valer a pena); uma cópia só para todos (o mesh exige uma
+  codificação por conexão); confiar só na estimativa de cada conexão (elas competem entre si e todas engasgam).
+- **Limite:** as medições foram locais (sem perda nem latência de verdade) e num PC com placa de vídeo. A reação à
+  internet real fica para o roteiro de docs/TESTES.md.
 
 ## 9. Ambiente de desenvolvimento
 - A documentação do wrangler diz que ele roda em "macOS 13.5+, Windows 11, and Linux".

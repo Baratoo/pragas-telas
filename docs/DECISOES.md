@@ -226,6 +226,30 @@ Protocolo e segurança: docs/AUXILIAR.md.
 - **Mono:** o Opus do WebRTC manda mono sem `stereo=1` no SDP. Medido no Edge sem janela: o tom estéreo chegou
   misturado em mono. Fica registrado como limite.
 
+## 8d. Abrir pelo site e tirar o navegador da captura (fase 2, etapa 2, 2026-12-22)
+- **`pragas://` em HKCU** (`Software\Classes\pragas`), sem administrador. O comando é `"<exe>" "%1"`, e o auxiliar só
+  aceita `pragas://iniciar?token=…` como **último** argumento (parse manual: o `Uri` do .NET não trata bem esquemas
+  desconhecidos). O endereço só traz o código; origens e porta não mudam por ele.
+- **Código novo a cada abertura**, 16 caracteres gerados no site com `crypto.getRandomValues` (sem viés de módulo).
+  Ele vai na URL do `pragas://`, mas o resto da segurança continua: Origin no handshake e código na 1ª mensagem.
+- **Já aberto → pipe nomeado** só do usuário atual (`CurrentUserOnly`): o novo processo entrega o código ao antigo e
+  sai. Sem pipe, uma segunda abertura brigaria pela porta.
+- **Abrir só quando já se sabe que está instalado.** O navegador não diz se um esquema está registrado. O site
+  guarda a versão do auxiliar quando ele conecta e só então abre o `pragas://` sozinho no clique de Compartilhar;
+  antes disso, só pelo botão "Abrir o auxiliar". O `getDisplayMedia` vem antes no clique, para o seletor de tela
+  nunca depender do `pragas://`.
+- **Fecha sozinho só se foi aberto pelo site** (`encerrar`, 3 s sem conexão, 60 s sem ninguém). Aberto à mão,
+  continua aberto: quem abriu à mão quer controlar.
+- **Programa de janela (`WinExe`)** com log em `%LOCALAPPDATA%\Pragas-Telas\auxiliar.log`: aberto pelo site, não
+  pisca janela preta. Num terminal, ele se liga ao console do terminal (`AttachConsole`).
+- **Navegador identificado pela tabela TCP do Windows**, não pelo site: análise de segurança em docs/AUXILIAR.md.
+  O pior caso é sair menos som.
+- **"Sem Discord e sem navegador" = soma de capturas por app no modo incluir**, porque o modo excluir aceita uma
+  árvore só. Medido aqui: com um tom tocando noutro processo e o node.exe de fora, chegaram 3,95 s em 4 s, pico
+  3283 (o tom a -20 dB); sem nada tocando, silêncio. Com a opção desligada, volta ao modo excluir da etapa 1.
+- **Opção ligada por padrão**, porque o caso comum é transmitir um jogo e assistir aos outros no navegador. Para o
+  som de uma aba, o site sugere "Do navegador".
+
 ## 9. Ambiente de desenvolvimento
 - A documentação do wrangler diz que ele roda em "macOS 13.5+, Windows 11, and Linux".
   **O Windows 10 não é oficialmente suportado.** Funcionou até agora (instalação, `wrangler types`),

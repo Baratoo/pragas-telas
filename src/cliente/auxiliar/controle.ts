@@ -2,11 +2,17 @@
 // Usa o DOM (AudioContext, WebSocket, localStorage): a lógica testável fica em conexao.ts e buffer.ts.
 import { ConexaoAuxiliar, permissaoRedeLocal, type EstadoAuxiliar, type SocketAuxiliar } from './conexao';
 import type { MsgDoProcessador } from './processador';
-import type { InfoAuxiliar } from './protocolo';
+import { novoCodigoSessao, urlIniciar, type InfoAuxiliar } from './protocolo';
 import { TrilhaAuxiliar } from './trilha';
 
 const CHAVE_CODIGO = 'pragas-telas:codigo-auxiliar';
 const CHAVE_ATRASO = 'pragas-telas:atraso-auxiliar';
+/** Versão do auxiliar que já conectou neste navegador: sinal de que pragas:// está registrado. */
+const CHAVE_INSTALADO = 'pragas-telas:auxiliar-instalado';
+const CHAVE_EXCLUIR_NAVEGADOR = 'pragas-telas:excluir-navegador';
+
+/** Estados em que o auxiliar está (ou deve estar logo) mandando som. */
+const ATIVOS: readonly EstadoAuxiliar[] = ['conectado', 'abrindo', 'conectando', 'reconectando'];
 
 function ler(chave: string): string | null {
 	try {
@@ -33,9 +39,15 @@ export class ControleAuxiliar {
 	private readonly conexao: ConexaoAuxiliar;
 	private trilha: TrilhaAuxiliar | null = null;
 	private _atraso: number;
+	private _excluirNavegador: boolean;
 
-	constructor(private readonly ouvir: OuvintesAuxiliar) {
+	/** `lancar`: abre um endereço pragas:// (no navegador, location.href). */
+	constructor(
+		private readonly ouvir: OuvintesAuxiliar,
+		private readonly lancar: (url: string) => void,
+	) {
 		this._atraso = Number(ler(CHAVE_ATRASO) ?? 0) || 0;
+		this._excluirNavegador = ler(CHAVE_EXCLUIR_NAVEGADOR) !== 'nao';
 		this.conexao = new ConexaoAuxiliar({
 			criarSocket: (url) => new WebSocket(url) as unknown as SocketAuxiliar,
 			permissao: () => permissaoRedeLocal(navigator.permissions),
@@ -51,7 +63,47 @@ export class ControleAuxiliar {
 			this.ouvir.estado(e, this.conexao.info, this.conexao.erroCaptura);
 		});
 		this.conexao.aoPcm((pcm) => this.trilha?.alimentar(pcm));
-		this.conexao.aoAceito((codigo) => gravar(CHAVE_CODIGO, codigo));
+		this.conexao.aoAceito((codigo, app) => {
+			gravar(CHAVE_CODIGO, codigo);
+			gravar(CHAVE_INSTALADO, app ?? '?');
+		});
+		this.conexao.configurar(this._excluirNavegador);
+	}
+
+	/** O auxiliar já conectou neste navegador (então o pragas:// deve estar registrado). */
+	get instalado(): boolean {
+		return ler(CHAVE_INSTALADO) !== null;
+	}
+	/** Conectado ou a caminho (abrindo, reconectando): vale juntar a trilha à transmissão. */
+	get ativo(): boolean {
+		return ATIVOS.includes(this.conexao.estado);
+	}
+	get excluirNavegador(): boolean {
+		return this._excluirNavegador;
+	}
+
+	/** Liga/desliga "tirar o som deste navegador"; vale na hora se já estiver conectado. */
+	definirExcluirNavegador(sim: boolean): void {
+		this._excluirNavegador = sim;
+		gravar(CHAVE_EXCLUIR_NAVEGADOR, sim ? 'sim' : 'nao');
+		this.conexao.configurar(sim);
+	}
+
+	/**
+	 * Abre o auxiliar pelo pragas:// com um código novo e conecta assim que ele subir.
+	 * Chame DIRETO num clique: o navegador só abre programas externos com gesto do usuário.
+	 */
+	abrir(): void {
+		this.garantirTrilha();
+		const codigo = novoCodigoSessao((a) => crypto.getRandomValues(a));
+		this.lancar(urlIniciar(codigo));
+		this.conexao.abrir(codigo);
+	}
+
+	/** Parei de compartilhar: o auxiliar aberto pelo site fecha (o aberto à mão continua). */
+	encerrar(): void {
+		this.conexao.encerrar();
+		this.trilha?.limpar();
 	}
 
 	get codigoLembrado(): string {
@@ -103,9 +155,12 @@ export class ControleAuxiliar {
 		this.trilha?.atraso(ms);
 	}
 
-	/** Uma cópia da faixa para UMA transmissão (pare-a ao terminar). null se não estiver conectado. */
+	/**
+	 * Uma cópia da faixa para UMA transmissão (pare-a ao terminar). null se o auxiliar não estiver
+	 * conectado nem a caminho. Abrindo, a faixa vai em silêncio até o som chegar.
+	 */
 	faixaParaTransmitir(): MediaStreamTrack | null {
-		return this.conexao.conectado && this.trilha ? this.trilha.faixa.clone() : null;
+		return this.ativo && this.trilha ? this.trilha.faixa.clone() : null;
 	}
 
 	private garantirTrilha(): void {

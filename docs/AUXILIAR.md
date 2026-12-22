@@ -7,21 +7,37 @@ som do jogo ou do vídeo sem a voz da call. Fica em `auxiliar/` (C#, .NET 8) e u
 O site funciona igual sem o auxiliar. O auxiliar só entra quando a pessoa escolhe
 **Áudio: Auxiliar (sem Discord)** na sala.
 
-## Como roda (fase 2, etapa 1)
-- É um programa de console. Ele fica aberto em segundo plano enquanto você usa o site, e Ctrl+C fecha.
-- Ao abrir, mostra um **código de 6 caracteres** (ex.: `K7P 29Q`), que muda cada vez que ele abre.
-- No site, a pessoa escolhe "Auxiliar", digita o código e clica em **Conectar**.
-- Só captura som enquanto há um site conectado e autorizado. Quando o site desconecta, a captura para.
+## Como roda (fase 2, etapa 2)
+- **Aberto pelo site.** O auxiliar registra o endereço `pragas://` no Windows, em `HKCU\Software\Classes\pragas`
+  (só para o usuário atual, sem administrador). Com "Auxiliar" escolhido, o clique em **Compartilhar tela** abre
+  `pragas://iniciar?token=<código>`. O site gera um código novo de 16 caracteres a cada abertura e conecta sozinho.
+  - Na 1ª vez, o Chrome/Edge pergunta se pode abrir o Pragas Telas (dá para marcar "sempre permitir").
+  - O site só abre o `pragas://` sozinho depois que o auxiliar já conectou uma vez neste navegador
+    (`pragas-telas:auxiliar-instalado` no localStorage). Antes disso, só pelo botão **Abrir o auxiliar**.
+    Assim, quem não instalou não fica com cliques que não fazem nada.
+- **Fecha sozinho** quando foi aberto pelo site (pelo `pragas://` ou com `--sair-sozinho`):
+  - assim que o site manda `encerrar` (parou de compartilhar);
+  - 3 s depois que a conexão cai (aba fechada, internet do site caiu, navegador fechado);
+  - 60 s depois de abrir sem ninguém conectar.
+- **Já aberto.** Se o site abrir o `pragas://` com um auxiliar já rodando, o novo entrega o código ao antigo por um
+  pipe nomeado só do usuário (`PipeOptions.CurrentUserOnly`) e sai. O antigo passa a aceitar esse código.
+- **Aberto à mão** (sem `pragas://`): continua como na etapa 1. Mostra um código de 6 caracteres e não fecha
+  sozinho; o `encerrar` do site só para a captura. O código à mão fica no painel, em "Abriu o auxiliar à mão?".
+- É um programa de janela (`WinExe`): aberto pelo site, não aparece janela preta. O que ele faria no console vai
+  para `%LOCALAPPDATA%\Pragas-Telas\auxiliar.log` (gira em 1 MB). Num terminal, também escreve no terminal.
 
 ```powershell
 dotnet build auxiliar -c Release
 auxiliar/bin/Release/net8.0/pragas-auxiliar.exe            # produção: só aceita o site publicado
 auxiliar/bin/Release/net8.0/pragas-auxiliar.exe --dev      # aceita também http://localhost:8787
+auxiliar/bin/Release/net8.0/pragas-auxiliar.exe registrar --dev   # registra o pragas:// apontando para este exe (com --dev)
+auxiliar/bin/Release/net8.0/pragas-auxiliar.exe desregistrar
 ```
 
-Opções: `--porta N`, `--dev`, `--origem URL` (pode repetir), `--token CODIGO` (código fixo, para
-testes e para a etapa 2) e `--tom` (manda um tom de teste no lugar do som do PC).
-
+Opções: `--porta N`, `--dev`, `--origem URL` (pode repetir), `--token CODIGO` (código fixo), `--tom` (tom de
+teste no lugar do som do PC) e `--sair-sozinho`. O endereço `pragas://…` precisa ser o **último** argumento, e
+só `pragas://iniciar?token=<6 a 32 caracteres do alfabeto>` é aceito; qualquer outra coisa sai com código 2.
+O endereço não muda origens, porta nem nada além do código.
 ## Segurança
 O perigo é **outro site** aberto no navegador conectar ao auxiliar e ouvir o som do PC.
 
@@ -45,6 +61,35 @@ O perigo é **outro site** aberto no navegador conectar ao auxiliar e ouvir o so
      Se outra aba estiver usando o auxiliar, recebe `ocupado` (4005), e a outra aba não cai.
    - Esse caso foi achado no teste do Edge: uma segunda aba com "Auxiliar" lembrado derrubava a transmissão da primeira.
 
+6. **O endereço `pragas://` é estreito.** Qualquer página pode tentar abrir `pragas://…` (o navegador pergunta
+   antes). O auxiliar só lê o código; Origin, porta e o resto continuam fixos. Um site malicioso que abrisse o
+   auxiliar com um código que ele conhece ainda esbarraria no Origin (item 2). Abrir com um código novo não
+   derruba ninguém: o código só troca para as **próximas** conexões, e a sessão atual segue.
+
+### Tirar o navegador da captura (etapa 2)
+Para quem compartilha assistir às telas dos outros no mesmo PC sem que esse som volte na transmissão, o auxiliar
+tira da captura o navegador que está conectado a ele (`excluir_navegador`, ligado por padrão).
+
+**Como identifica o navegador.** Pela própria conexão TCP local, sem confiar no site:
+1. A conexão aceita é `127.0.0.1:<porta do cliente>` → `127.0.0.1:47913`. A tabela TCP do Windows
+   (`GetExtendedTcpTable`, `iphlpapi`, sem administrador) diz o PID dono de cada ponta. A linha com
+   aquela porta local pertence ao processo que conectou: no Chrome/Edge, o processo de rede.
+2. Daí sobe pelos pais **de mesmo nome de executável** até a raiz do navegador (`chrome.exe`, `msedge.exe`),
+   cuja árvore inclui o processo que toca o som.
+
+**Por que é seguro** (código em `auxiliar/Rede.cs`):
+- O PID vem do Windows, nunca do que o site manda, e só é consultado **depois** de a conexão passar pelo Origin
+  e pelo código. A conexão está viva durante a consulta, então o PID não foi reaproveitado.
+- Ao subir pelos pais, só aceita pai com o mesmo nome. Um PID de pai reaproveitado por outro programa para a subida.
+- O auxiliar não lê nem escreve nada no outro processo: só passa o PID para a captura ignorar.
+  **O pior caso é sair menos som** (excluir o processo errado), nunca vazar som ou dados.
+- Se não achar o PID (não deveria acontecer), segue sem excluir o navegador e avisa `navegador: null`.
+
+**Como captura "sem o Discord e sem o navegador".** O loopback por processo do Windows exclui **uma** árvore só.
+Para excluir duas, o auxiliar faz o contrário (`auxiliar/Mistura.cs`): uma captura no modo **incluir** para cada app
+com sessão de áudio (menos Discords, navegador e ele mesmo) e soma tudo. A lista é revista a cada segundo; um app
+que começa a tocar entra em até ~1 s. Com a opção desligada, volta ao modo da etapa 1 (excluir um Discord).
+
 **Limite conhecido.** Um programa já instalado no PC pode forjar o Origin. Mas esse programa já
 conseguiria capturar o som sozinho, então o auxiliar não piora nada. A proteção é contra páginas da web.
 
@@ -54,9 +99,11 @@ Windows (49152+), onde o Hyper-V e o WSL costumam reservar portas.
 
 | Sentido | Mensagem | Quando |
 |---|---|---|
-| site → auxiliar | `{"tipo":"ola","versao":1,"token":"K7P29Q","substituir":true}` | 1ª mensagem, em até 5 s. O site tira espaços e hífens e põe em maiúsculas. `substituir` é opcional e vale `true` por padrão; só um clique manda `true`. |
-| auxiliar → site | `{"tipo":"pronto","versao":1,"taxa":48000,"canais":2,"formato":"s16le"}` | Código aceito. O áudio começa. |
-| auxiliar → site | `{"tipo":"estado","fonte":"wasapi"\|"tom","excluindo":"Discord.exe"\|null,"discords":N}` | Ao começar e sempre que o Discord abre ou fecha. `null`: o Discord está fechado, e vai o som do PC inteiro. |
+| site → auxiliar | `{"tipo":"ola","versao":1,"token":"K7P29Q","substituir":true,"excluir_navegador":true}` | 1ª mensagem, em até 5 s. O site tira espaços e hífens e põe em maiúsculas. `substituir` é opcional e vale `true` por padrão; só um clique manda `true`. `excluir_navegador` é opcional e vale `false` por padrão (o site manda `true`, a menos que a pessoa desmarque). |
+| site → auxiliar | `{"tipo":"configurar","excluir_navegador":true\|false}` | A pessoa marcou ou desmarcou "Tirar o som deste navegador". A captura recomeça na hora. |
+| site → auxiliar | `{"tipo":"encerrar"}` | Parou de compartilhar. O auxiliar aberto pelo site fecha; o aberto à mão só para a captura. |
+| auxiliar → site | `{"tipo":"pronto","versao":1,"taxa":48000,"canais":2,"formato":"s16le","app":"1.0.0"}` | Código aceito. O áudio começa. `app` é a versão do programa (o site guarda para saber que o `pragas://` existe). |
+| auxiliar → site | `{"tipo":"estado","fonte":"wasapi"\|"tom","excluindo":"Discord.exe"\|null,"discords":N,"navegador":"chrome.exe"\|null}` | Ao começar e sempre que o Discord abre ou fecha. `excluindo: null`: o Discord está fechado. `navegador`: o navegador tirado da captura, ou `null`. |
 | auxiliar → site | `{"tipo":"erro","codigo":"...","detalhe"?:"..."}` | Ver códigos abaixo. |
 | auxiliar → site | **binário**: PCM s16le, estéreo intercalado (E, D, E, D…), 48 kHz | Pacotes de cerca de 10 ms. Quando nada toca, o auxiliar completa com silêncio. |
 
@@ -76,8 +123,14 @@ O protocolo fica em `auxiliar/Servidor.cs` e `auxiliar/Handshake.cs` (auxiliar) 
 ## No site
 - **Seletor "Áudio":** Nenhum, Do navegador (como antes) ou Auxiliar (sem Discord). A escolha fica lembrada.
   Sem nada lembrado, o padrão é o de antes: "Do navegador" onde há áudio, senão "Nenhum".
-- **Fallback:** se "Auxiliar" estiver escolhido mas desconectado no clique de Compartilhar, o site usa o áudio
-  do navegador e avisa. No Firefox e no Safari, a tela vai sem som.
+- **Compartilhar com "Auxiliar":**
+  - conectado: usa o auxiliar;
+  - não conectado, mas já instalado neste navegador: o mesmo clique chama o `getDisplayMedia` (primeiro) e abre o
+    `pragas://`. A trilha entra na transmissão em silêncio e o som começa quando o auxiliar conecta (estado
+    "Abrindo…", tentativas a cada 0,5 s por até ~20 s);
+  - ao parar, o site manda `encerrar` e o auxiliar fecha.
+- **Fallback:** se "Auxiliar" estiver escolhido, mas o auxiliar não estiver conectado nem instalado, o site usa o
+  áudio do navegador e avisa. No Firefox e no Safari, a tela vai sem som.
 - **Transmissão com o auxiliar:** o vídeo vem do `getDisplayMedia` com `audio: false`, e o áudio vem desta trilha:
   WebSocket → AudioWorklet (`src/cliente/auxiliar/processador.ts`) → `MediaStreamAudioDestinationNode` → `MediaStreamTrack`.
   A trilha **nunca** vai para o alto-falante, para quem compartilha não ouvir o som duas vezes.
@@ -88,8 +141,9 @@ O protocolo fica em `auxiliar/Servidor.cs` e `auxiliar/Handshake.cs` (auxiliar) 
   - quando sobra muito (a aba travou), o excesso é descartado.
 - **Sincronia:** o slider "Atraso do áudio" vai de 0 a 500 ms. Se o som chegar antes da imagem, aumente.
 - **Medidor de nível:** pico de -60 a 0 dB, a cada 100 ms, com o tamanho do buffer e os engasgos.
-- **Eco:** o auxiliar também capta o som do próprio navegador. Enquanto você transmite com ele, as telas
-  que você assiste começam mudas, como no modo eco da tela inteira. A etapa 2 vai excluir o navegador.
+- **Eco:** com "Tirar o som deste navegador" marcado (padrão), dá para assistir com som enquanto transmite.
+  Desmarcado, o auxiliar capta o navegador também, e as telas que você assiste começam mudas, como no modo eco da
+  tela inteira. Para mandar o som de uma **aba**, use "Do navegador".
 - **Permissão de rede local:** o Chrome 147+ pede permissão para um site público acessar o 127.0.0.1, inclusive por WebSocket.
   - O site só tenta conectar depois de um clique, ou sozinho quando a permissão já foi dada. Quem não usa o
     auxiliar nunca vê o pedido.
@@ -98,10 +152,15 @@ O protocolo fica em `auxiliar/Servidor.cs` e `auxiliar/Handshake.cs` (auxiliar) 
   - A documentação oficial do Chrome lida em 2026-12-21 era de 2025 e ainda não cobria WebSocket.
     O comportamento real está no roteiro manual de docs/TESTES.md.
 
-## Limites conhecidos (etapa 1)
+## Limites conhecidos
 - O Opus do WebRTC envia **mono** por padrão. O auxiliar manda estéreo, mas o espectador ouve mono
   até alguém ligar `stereo=1` no SDP. Isso fica para depois; aqui o assunto é só o auxiliar.
 - O PCM passa pela thread principal da página, porque o WebSocket fica lá. Se a página travar, o buffer segura até
   cerca de 150 ms; acima disso, há descarte ou engasgo, e o medidor mostra.
-- Com mais de um Discord aberto (ex.: o normal e o PTB), só um é excluído: o que tem sessão de som.
+- Com o navegador de fora (padrão), todos os Discords ficam de fora. Sem isso, com mais de um Discord aberto
+  (ex.: o normal e o PTB), só um é excluído: o que tem sessão de som.
+- No modo por app, um som que começa num app novo leva até ~1 s para entrar; apps sem sessão de áudio no
+  Windows (raros) não entram.
+- Abrir pelo `pragas://` precisa de um clique (regra do navegador). Se o Chrome não abrir o programa no clique de
+  Compartilhar, o botão "Abrir o auxiliar" faz o mesmo.
 - O Windows exclui o processo e os filhos diretos, mas não os netos (ver `auxiliar/README.md`).

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace PragasAuxiliar;
@@ -6,26 +7,57 @@ static class Programa
 {
     const string USO = """
         Uso:
-          pragas-auxiliar [servir] [opções]            servidor local para o site (padrão)
+          pragas-auxiliar [servir] [opções]            servidor local para o site, com código na tela
             --porta N        porta em 127.0.0.1 (padrão 47913)
             --dev            aceita também o site local (http://localhost:8787)
             --origem URL     aceita mais um site (ex.: https://outro.workers.dev); pode repetir
-            --token CODIGO   usa este código em vez de sortear um (testes e etapa 2)
+            --token CODIGO   usa este código em vez de sortear um
             --tom            manda um tom de teste em vez do som do PC
+            --sair-sozinho   fecha quando o site desconecta (como quando o site abre o auxiliar)
+          pragas-auxiliar [opções] pragas://iniciar?token=CODIGO
+                             como o site abre o auxiliar: usa o código da URL e fecha sozinho.
+                             Da URL só o código é lido; opções só ANTES dela.
+          pragas-auxiliar registrar [--dev]           registra pragas:// para este usuário (sem administrador)
+          pragas-auxiliar desregistrar                tira o registro
         Diagnóstico (gravam um WAV nesta pasta):
           pragas-auxiliar listar                      apps com sessão de áudio
           pragas-auxiliar excluir [--pid N]           grava tudo MENOS o Discord (ou o PID dado)
           pragas-auxiliar incluir [--pid N]           grava SÓ o app escolhido
           Opção: --segundos N (padrão 20)
+          pragas-auxiliar testar-mixador              autoteste da mistura
         """;
+
+    [DllImport("kernel32.dll")]
+    static extern bool AttachConsole(int pid);
+
+    [DllImport("kernel32.dll")]
+    static extern IntPtr GetStdHandle(int qual);
 
     [MTAThread]
     static int Main(string[] args)
     {
-        Console.OutputEncoding = Encoding.UTF8;
+        // Programa de janela (WinExe): aberto pelo site, não aparece janela nenhuma. Num terminal,
+        // usa o console de quem chamou; com a saída redirecionada (testes, `| Out-Host`), escreve nela.
+        if (GetStdHandle(-11 /* STD_OUTPUT_HANDLE */) == IntPtr.Zero) AttachConsole(-1 /* ATTACH_PARENT_PROCESS */);
         try
         {
-            return args.Length == 0 || args[0].StartsWith("--") || args[0] == "servir" ? Servir(args) : Executar(args);
+            Console.OutputEncoding = Encoding.UTF8;
+        }
+        catch (IOException)
+        {
+            // Sem console (saída redirecionada num programa de janela): escreve UTF-8 direto na saída.
+            Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true });
+        }
+        try
+        {
+            return args.FirstOrDefault() switch
+            {
+                "listar" or "excluir" or "incluir" => Executar(args),
+                "registrar" => Registrar(args),
+                "desregistrar" => Desregistrar(args),
+                "testar-mixador" => TestarMixador(),
+                _ => Servir(args),
+            };
         }
         catch (FalhaApi e)
         {
@@ -34,19 +66,47 @@ static class Programa
         }
     }
 
+    /// <summary>
+    /// Lê o código de `pragas://iniciar?token=X` (o navegador pode pôr uma barra antes do "?").
+    /// Nada mais da URL é usado: uma página qualquer pode abrir pragas://, então ela nunca escolhe
+    /// opções (como sites autorizados); sem o Origin do nosso site, o código não serve para nada.
+    /// </summary>
+    public static string? CodigoDaUrl(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme != Instalacao.ESQUEMA || u.Host != "iniciar") return null;
+        if (u.AbsolutePath is not ("" or "/")) return null;
+        foreach (var par in u.Query.TrimStart('?').Split('&'))
+            if (par.StartsWith("token=", StringComparison.Ordinal) && Codigo.Valido(par[6..])) return par[6..];
+        return null;
+    }
+
     static int Servir(string[] args)
     {
         var porta = Servidor.PORTA_PADRAO;
         string? token = null;
-        bool dev = false, tom = false;
+        bool dev = false, tom = false, sairSozinho = false;
         var extras = new List<string>();
         for (var i = args.FirstOrDefault() == "servir" ? 1 : 0; i < args.Length; i++)
         {
             var valor = i + 1 < args.Length ? args[i + 1] : "";
+            if (args[i].StartsWith(Instalacao.ESQUEMA + ":", StringComparison.OrdinalIgnoreCase))
+            {
+                // A URL é sempre o ÚLTIMO argumento ("exe" [--dev] "%1"): nada pode vir depois dela.
+                token = i == args.Length - 1 ? CodigoDaUrl(args[i]) : null;
+                if (token is null)
+                {
+                    Diario.Abrir();
+                    Diario.Escrever($"Endereço pragas:// recusado: {args[i]}");
+                    return 2;
+                }
+                sairSozinho = true;
+                continue;
+            }
             switch (args[i])
             {
                 case "--dev": dev = true; break;
                 case "--tom": tom = true; break;
+                case "--sair-sozinho": sairSozinho = true; break;
                 case "--porta" when int.TryParse(valor, out var p) && p is > 1024 and < 65536: porta = p; i++; break;
                 case "--token" when Codigo.Valido(valor): token = valor; i++; break;
                 case "--origem" when Handshake.OrigemValida(valor): extras.Add(valor); i++; break;
@@ -59,32 +119,62 @@ static class Programa
         if (dev) origens.UnionWith(Handshake.ORIGENS_DEV);
         origens.UnionWith(extras);
 
+        Diario.Abrir();
         using var fim = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) =>
         {
             e.Cancel = true;
             fim.Cancel();
         };
-        Console.WriteLine($"Pragas Telas: auxiliar de áudio (Windows {Versao()})");
-        Console.WriteLine("Mande o som do PC, MENOS o Discord, para a sua transmissão. Ctrl+C fecha.");
+        Diario.Escrever($"Windows {Versao()}. Manda o som do PC, MENOS o Discord, para a sua transmissão.{(sairSozinho ? "" : " Ctrl+C fecha.")}");
         try
         {
-            new Servidor(new Config(porta, token, origens, tom), Registrar).Rodar(fim.Token).GetAwaiter().GetResult();
+            var r = new Servidor(new Config(porta, token, origens, tom, sairSozinho), Diario.Escrever).Rodar(fim.Token).GetAwaiter().GetResult();
+            Diario.Escrever(r == FimDoServidor.CodigoEntregue ? "Este auxiliar fechou (o outro continua)." : "Auxiliar fechado.");
         }
         catch (PortaIndisponivel e)
         {
-            Console.WriteLine($"Não deu para abrir a porta {e.Porta}: {e.Message}.");
+            Diario.Escrever($"Não deu para abrir a porta {e.Porta}: {e.Message}.");
             return 1;
         }
-        Console.WriteLine("Auxiliar fechado.");
         return 0;
     }
 
-    static readonly object travaLog = new();
+    static bool Tem(string[] args, string opcao) => args.Contains(opcao);
 
-    static void Registrar(string texto)
+    static string? Valor(string[] args, string opcao)
     {
-        lock (travaLog) Console.WriteLine(texto.Length == 0 ? "" : $"[{DateTime.Now:HH:mm:ss}] {texto}");
+        var i = Array.IndexOf(args, opcao);
+        return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
+    }
+
+    /// <summary>--esquema só nos testes (para não mexer no pragas:// de verdade).</summary>
+    static string Esquema(string[] args)
+    {
+        var e = Valor(args, "--esquema") ?? Instalacao.ESQUEMA;
+        return e.All(c => char.IsAsciiLetterLower(c) || c == '-') ? e : Instalacao.ESQUEMA;
+    }
+
+    static int Registrar(string[] args)
+    {
+        Instalacao.Registrar(Instalacao.ExeAtual, Tem(args, "--dev"), Esquema(args));
+        Console.WriteLine($"Registrado: {Esquema(args)}:// abre {Instalacao.ComandoRegistrado(Esquema(args))}");
+        return 0;
+    }
+
+    static int Desregistrar(string[] args)
+    {
+        Instalacao.Desregistrar(Esquema(args));
+        Console.WriteLine($"Registro de {Esquema(args)}:// removido.");
+        return 0;
+    }
+
+    static int TestarMixador()
+    {
+        var falhas = Mixador.Autoteste();
+        foreach (var f in falhas) Console.WriteLine($"FALHOU: {f}");
+        Console.WriteLine(falhas.Count == 0 ? "mixador: tudo certo" : $"mixador: {falhas.Count} falha(s)");
+        return falhas.Count == 0 ? 0 : 1;
     }
 
     static int Executar(string[] args)

@@ -35,6 +35,28 @@ function subir(porta: number, ...extras: string[]): Promise<void> {
 	});
 }
 
+/** Roda o .exe com estes argumentos: `ouvindo` quando abriu a porta, `saiu` com o código de saída. */
+function rodar(args: string[]) {
+	const p = spawn(EXE, args);
+	processos.push(p);
+	let saida = '';
+	const saiu = new Promise<number>((r) => p.on('exit', (c) => r(c ?? -1)));
+	const ouvindo = new Promise<void>((r, rejeitar) => {
+		p.stdout.setEncoding('utf8').on('data', (d: string) => {
+			saida += d;
+			if (saida.includes('Ouvindo em')) r();
+		});
+		void saiu.then((c) => rejeitar(new Error(`saiu (${c}) antes de ouvir: ${saida}`)));
+	});
+	ouvindo.catch(() => {});
+	return { p, ouvindo, saiu, saida: () => saida };
+}
+
+/** Espera a promessa até `ms`; null se não resolver a tempo. */
+function ate<T>(p: Promise<T>, ms: number): Promise<T | null> {
+	return Promise.race([p, new Promise<null>((r) => setTimeout(() => r(null), ms))]);
+}
+
 /** Handshake por TCP cru, para ver o status HTTP exato. Devolve a 1ª linha da resposta. */
 function handshake(porta: number, cabecalhos: Record<string, string | string[]>, caminho = '/audio', host = `127.0.0.1:${porta}`): Promise<string> {
 	return new Promise((resolver, rejeitar) => {
@@ -147,7 +169,7 @@ describe.skipIf(!temDotnet)('auxiliar: servidor local', () => {
 			const p = sessao(P_NORMAL, { tipo: 'ola', versao: 1, token: TOKEN }, 700);
 			const r = await p;
 			p.ws?.close();
-			expect(r.textos[0]).toEqual({ tipo: 'pronto', versao: 1, taxa: 48000, canais: 2, formato: 's16le' });
+			expect(r.textos[0]).toEqual({ tipo: 'pronto', versao: 1, taxa: 48000, canais: 2, formato: 's16le', app: expect.stringMatching(/^\d+\.\d+\.\d+$/) });
 			expect(r.textos.some((m) => m.tipo === 'estado' && m.fonte === 'tom')).toBe(true);
 			const bytes = r.binarios.reduce((n, b) => n + b.byteLength, 0);
 			expect(r.binarios.every((b) => b.byteLength % 4 === 0)).toBe(true);
@@ -190,5 +212,101 @@ describe.skipIf(!temDotnet)('auxiliar: servidor local', () => {
 			expect(r.textos).toEqual([{ tipo: 'erro', codigo: 'token_incorreto' }]);
 			expect(r.binarios).toHaveLength(0);
 		});
+	});
+});
+
+// ---------------- etapa 2: aberto pelo site, fecha sozinho, exclui o navegador ----------------
+
+describe.skipIf(!temDotnet)('auxiliar: aberto pelo site (pragas://)', () => {
+	afterAll(() => {
+		for (const p of processos) p.kill();
+	});
+
+	it('autoteste do misturador (tudo menos Discord e navegador)', () => {
+		const r = spawnSync(EXE, ['testar-mixador'], { encoding: 'utf8' });
+		expect(r.stdout).toContain('mixador: tudo certo');
+		expect(r.status).toBe(0);
+	});
+
+	it('pragas://iniciar?token=…: usa o código da URL e fecha sozinho quando o site desconecta', async () => {
+		const a = rodar(['--porta', '47984', '--tom', 'pragas://iniciar/?token=URXTESTE8']);
+		await a.ouvindo;
+		const s = sessao(47984, { tipo: 'ola', versao: 1, token: 'URXTESTE8' }, 400);
+		const r = await s;
+		expect(r.textos[0]?.tipo).toBe('pronto');
+		s.ws?.close();
+		expect(await ate(a.saiu, 8000)).toBe(0);
+		expect(a.saida()).toMatch(/o site desconectou/);
+	});
+
+	it('da URL só vale o código: qualquer outra coisa é recusada e o auxiliar nem abre', () => {
+		for (const args of [
+			['pragas://iniciar?token=URXTESTE8', '--origem', 'https://malicioso.com'], // nada depois da URL
+			['pragas://iniciar?token=curto'],
+			['pragas://iniciar?origem=https://malicioso.com'],
+			['pragas://outra-coisa?token=URXTESTE8'],
+			['pragas://iniciar/x?token=URXTESTE8'],
+		]) {
+			const r = spawnSync(EXE, ['--porta', '47989', ...args], { encoding: 'utf8', timeout: 10000 });
+			expect(r.status, args.join(' ')).toBe(2);
+		}
+	});
+
+	it('"encerrar" (parou de compartilhar): fecha o auxiliar na hora', async () => {
+		const a = rodar(['servir', '--porta', '47985', '--token', TOKEN, '--tom', '--sair-sozinho']);
+		await a.ouvindo;
+		const s = sessao(47985, { tipo: 'ola', versao: 1, token: TOKEN }, 400);
+		await s;
+		s.ws?.send(JSON.stringify({ tipo: 'encerrar' }));
+		expect(await ate(a.saiu, 5000)).toBe(0);
+		expect(a.saida()).toMatch(/o site pediu/);
+	});
+
+	it('já aberto: o novo auxiliar entrega o código ao que está rodando e sai', async () => {
+		const velho = rodar(['servir', '--porta', '47986', '--token', TOKEN, '--tom']);
+		await velho.ouvindo;
+		const novo = rodar(['--porta', '47986', '--tom', 'pragas://iniciar?token=NWVCDG234']);
+		expect(await ate(novo.saiu, 10000)).toBe(0);
+		expect(novo.saida()).toMatch(/entregue/);
+		const certo = sessao(47986, { tipo: 'ola', versao: 1, token: 'NWVCDG234' }, 400);
+		expect((await certo).textos[0]?.tipo).toBe('pronto');
+		certo.ws?.close();
+		expect((await sessao(47986, { tipo: 'ola', versao: 1, token: TOKEN }, 300)).fechou).toBe(4001);
+	});
+
+	it('excluir_navegador: identifica o processo que conectou pela tabela TCP (aqui, o node.exe do teste)', async () => {
+		const a = rodar(['servir', '--porta', '47987', '--token', TOKEN, '--tom']);
+		await a.ouvindo;
+		const s = sessao(47987, { tipo: 'ola', versao: 1, token: TOKEN, excluir_navegador: true }, 500);
+		const r = await s;
+		const estados = () => r.textos.filter((m) => m.tipo === 'estado') as { navegador?: string | null }[];
+		expect(estados()[0]?.navegador?.toLowerCase()).toBe('node.exe');
+		// Muda na hora, sem reconectar.
+		s.ws?.send(JSON.stringify({ tipo: 'configurar', excluir_navegador: false }));
+		await new Promise((ok) => setTimeout(ok, 500));
+		expect(estados().at(-1)?.navegador).toBeNull();
+		s.ws?.close();
+	});
+
+	it('sem excluir_navegador no "ola": não identifica ninguém', async () => {
+		const a = rodar(['servir', '--porta', '47988', '--token', TOKEN, '--tom']);
+		await a.ouvindo;
+		const s = sessao(47988, { tipo: 'ola', versao: 1, token: TOKEN }, 400);
+		const r = await s;
+		s.ws?.close();
+		expect(r.textos.find((m) => m.tipo === 'estado')).toMatchObject({ navegador: null });
+	});
+
+	it('registrar: HKCU\\Software\\Classes\\<esquema>, sem administrador, com a URL como último argumento', () => {
+		const esquema = 'pragas-teste-vitest';
+		try {
+			expect(spawnSync(EXE, ['registrar', '--dev', '--esquema', esquema], { encoding: 'utf8' }).status).toBe(0);
+			const q = spawnSync('reg', ['query', `HKCU\\Software\\Classes\\${esquema}\\shell\\open\\command`, '/ve'], { encoding: 'utf8' });
+			expect(q.stdout).toContain(`"${EXE}" --dev "%1"`);
+			expect(spawnSync('reg', ['query', `HKCU\\Software\\Classes\\${esquema}`, '/v', 'URL Protocol'], { encoding: 'utf8' }).status).toBe(0);
+		} finally {
+			spawnSync(EXE, ['desregistrar', '--esquema', esquema]);
+		}
+		expect(spawnSync('reg', ['query', `HKCU\\Software\\Classes\\${esquema}`], { encoding: 'utf8' }).status).not.toBe(0);
 	});
 });

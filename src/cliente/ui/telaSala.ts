@@ -10,7 +10,7 @@ import { estimativaUpload, type Qualidade } from '../rtc/qualidade';
 import type { EstadoAssistir } from '../rtc/transporte';
 import { el, iconeSom } from './dom';
 import { itemMembro } from './telaLobby';
-import { textoEstadoAuxiliar, TEXTO_SALA } from './textos';
+import { textoEstadoAuxiliar, TEXTO_AUXILIAR, TEXTO_SALA } from './textos';
 
 export type AcoesSala = {
 	aoSair(): void;
@@ -20,6 +20,10 @@ export type AcoesSala = {
 	aoFonteAudio(fonte: FonteAudio): void;
 	/** "Conectar" com o código do auxiliar. */
 	aoConectarAuxiliar(codigo: string): void;
+	/** "Abrir o auxiliar" (pragas://). Chamado direto do clique. */
+	aoAbrirAuxiliar(): void;
+	/** Caixa "Tirar o som deste navegador". */
+	aoExcluirNavegador(sim: boolean): void;
 	/** Slider de sincronia: atraso do áudio do auxiliar, em ms. */
 	aoAtrasoAuxiliar(ms: number): void;
 	aoParar(): void;
@@ -56,12 +60,12 @@ export type TelaSala = {
 	modoEco(ativo: boolean, texto?: string): void;
 	/** Marca a fonte de áudio escolhida e mostra o painel do auxiliar quando for ela. */
 	fonteAudio(f: FonteAudio): void;
-	/** Estado da conexão com o auxiliar. */
-	auxiliar(estado: EstadoAuxiliar, info: InfoAuxiliar | null, erroCaptura: string | null): void;
+	/** Estado da conexão com o auxiliar. `instalado`: já conectou antes neste navegador. */
+	auxiliar(estado: EstadoAuxiliar, info: InfoAuxiliar | null, erroCaptura: string | null, instalado: boolean): void;
 	/** Medidor de nível do áudio do auxiliar (chega a cada 100 ms). */
 	nivelAuxiliar(m: MsgDoProcessador): void;
-	/** Valores lembrados: código e atraso. */
-	valoresAuxiliar(codigo: string, atrasoMs: number): void;
+	/** Valores lembrados: código, atraso e "tirar o som deste navegador". */
+	valoresAuxiliar(codigo: string, atrasoMs: number, excluirNavegador: boolean): void;
 };
 
 /** Estados em que o campo do código aparece (falta código, ou ele foi recusado). */
@@ -253,7 +257,21 @@ export function criarTelaSala(acoes: AcoesSala, cap: Capacidade): TelaSala {
 		atraso,
 		valorAtraso,
 	);
-	const painelAuxiliar = el('div', { class: 'auxiliar' }, estadoAuxiliar, formCodigo, linhaAudio);
+	const botaoAbrir = el('button', { type: 'button', class: 'botao botao-pequeno' }, TEXTO_AUXILIAR.abrir);
+	botaoAbrir.addEventListener('click', () => acoes.aoAbrirAuxiliar());
+	const caixaExcluir = el('input', { type: 'checkbox' });
+	caixaExcluir.checked = true;
+	caixaExcluir.addEventListener('change', () => acoes.aoExcluirNavegador(caixaExcluir.checked));
+	const linhaOpcoes = el(
+		'div',
+		{ class: 'auxiliar-linha' },
+		botaoAbrir,
+		el('label', { class: 'auxiliar-opcao' }, caixaExcluir, el('span', {}, TEXTO_AUXILIAR.excluir_navegador)),
+	);
+	const dicaAba = el('p', { class: 'discreto' }, TEXTO_AUXILIAR.dica_aba);
+	// O código à mão fica escondido: com o pragas:// o site gera e entrega o código sozinho.
+	const manual = el('details', { class: 'auxiliar-manual' }, el('summary', { class: 'discreto' }, TEXTO_AUXILIAR.codigo_manual), formCodigo);
+	const painelAuxiliar = el('div', { class: 'auxiliar' }, estadoAuxiliar, linhaOpcoes, dicaAba, manual, linhaAudio);
 	painelAuxiliar.hidden = true;
 
 	// Qualidade: vale antes e durante a transmissão (muda na hora para quem já assiste).
@@ -580,12 +598,14 @@ export function criarTelaSala(acoes: AcoesSala, cap: Capacidade): TelaSala {
 			for (const k of ['nenhum', 'navegador', 'auxiliar'] as const) opcoesAudio[k].setAttribute('aria-pressed', String(k === f));
 			painelAuxiliar.hidden = f !== 'auxiliar';
 		},
-		auxiliar(estado, info, erroCaptura) {
-			textoAuxiliar.textContent = textoEstadoAuxiliar(estado, info, erroCaptura);
+		auxiliar(estado, info, erroCaptura, instalado) {
+			textoAuxiliar.textContent = textoEstadoAuxiliar(estado, info, erroCaptura, instalado);
 			const ok = estado === 'conectado' && !erroCaptura;
-			const procurando = estado === 'conectando' || estado === 'reconectando' || estado === 'nao_encontrado';
+			const procurando = estado === 'conectando' || estado === 'abrindo' || estado === 'reconectando' || estado === 'nao_encontrado';
 			pontoAuxiliar.className = `auxiliar-ponto${ok ? ' auxiliar-ponto-ok' : procurando ? ' auxiliar-ponto-procurando' : ''}`;
-			formCodigo.hidden = !pedeCodigo(estado);
+			botaoAbrir.hidden = estado === 'conectado' || estado === 'abrindo';
+			manual.hidden = !pedeCodigo(estado);
+			if (estado === 'codigo_incorreto' || estado === 'sem_codigo') manual.open = true;
 			linhaAudio.hidden = estado !== 'conectado';
 			if (estado !== 'conectado') {
 				barraNivel.style.width = '0%';
@@ -598,8 +618,9 @@ export function criarTelaSala(acoes: AcoesSala, cap: Capacidade): TelaSala {
 			medidor.setAttribute('aria-valuenow', String(pct));
 			detalheNivel.textContent = `buffer ${m.bufferMs} ms${m.engasgos ? ` · ${m.engasgos} engasgo(s)` : ''}`;
 		},
-		valoresAuxiliar(codigo, atrasoMs) {
+		valoresAuxiliar(codigo, atrasoMs, excluirNavegador) {
 			campoCodigo.value = codigo;
+			caixaExcluir.checked = excluirNavegador;
 			atraso.value = String(atrasoMs);
 			valorAtraso.textContent = `${atraso.value} ms`;
 		},

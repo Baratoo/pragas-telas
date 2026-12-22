@@ -38,7 +38,7 @@ transmissão** (jogo, vídeo, aba). Sem microfone, sem chat, sem contas.
 - Commits no PowerShell 5.1: use `git commit -F arquivo` (aspas duplas em `-m` quebram os argumentos)
 - `src/cliente/auxiliar/`: conexão com o auxiliar, buffer anti-engasgo (`buffer.ts`, puro) e o AudioWorklet
   (`processador.ts`, importado com `?worker&url`)
-- `auxiliar/`: o auxiliar nativo (`dotnet build auxiliar -c Release`; `--dev`, `--tom` para testes). Comandos de
+- `auxiliar/`: o auxiliar nativo (`dotnet build auxiliar -c Release`; `--dev`, `--tom` para testes; `registrar`/`desregistrar` o `pragas://` em HKCU; log em `%LOCALAPPDATA%\Pragas-Telas\auxiliar.log`). Comandos de
   diagnóstico do antigo protótipo: `listar`, `excluir`, `incluir`
 - `src/cliente/captura.ts`: captura local com `getDisplayMedia` (capacidade pelo recurso, nunca pelo nome do navegador; testável com mocks)
 - `tests/`: vitest · `docs/`: PRD, protocolo, plano, decisões, TESTES.md (roteiro manual por etapa), DEPLOY.md (senha e deploy)

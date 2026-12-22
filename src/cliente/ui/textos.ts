@@ -32,7 +32,11 @@ export const TEXTO_CAPTURA = {
 // ---------- Auxiliar de áudio (fase 2, etapa 1) ----------
 export const TEXTO_AUXILIAR = {
 	sem_codigo: 'Abra o auxiliar no PC e digite o código que aparece na janela dele.',
-	conectando: 'Procurando o auxiliar… Se o navegador perguntar sobre acessar a rede local, clique em Permitir.',
+	/** Já conectou antes neste navegador: o site abre o auxiliar sozinho. */
+	desligado_instalado: 'O auxiliar abre sozinho quando você compartilhar (ou clique em "Abrir o auxiliar" para testar o som antes).',
+	desligado_novo: 'Instale o auxiliar no Windows (veja abaixo) e clique em "Abrir o auxiliar". Se o navegador perguntar se pode abrir o Pragas Telas, confirme.',
+	abrindo: 'Abrindo o auxiliar… Se o navegador perguntar se pode abrir o programa, confirme. Se perguntar sobre a rede local, clique em Permitir.',
+	conectando:'Procurando o auxiliar… Se o navegador perguntar sobre acessar a rede local, clique em Permitir.',
 	reconectando: 'O auxiliar desconectou. Tentando de novo… (enquanto isso, sua transmissão vai sem som)',
 	nao_encontrado: 'Auxiliar não encontrado. Abra o programa no PC; o site tenta de novo sozinho. Se o navegador perguntou sobre a rede local, clique em Permitir.',
 	bloqueado: 'O navegador bloqueou o acesso ao auxiliar. Clique no ícone ao lado do endereço, permita "Rede local" (ou "Dispositivos locais") e recarregue a página.',
@@ -44,19 +48,35 @@ export const TEXTO_AUXILIAR = {
 	falha_captura: 'O auxiliar não conseguiu capturar o som e está tentando de novo.',
 	auxiliar_ausente: 'O auxiliar não está conectado: usando o áudio do navegador.',
 	auxiliar_ausente_sem_audio: 'O auxiliar não está conectado: sua tela vai sem som.',
+	auxiliar_nao_abriu: 'O auxiliar não abriu: sua tela vai sem som até ele conectar. Veja o painel do auxiliar.',
+	excluir_navegador: 'Tirar o som deste navegador (para assistir às telas dos outros sem eco)',
+	dica_aba: 'Para mandar o som de uma aba deste navegador, use "Do navegador".',
+	abrir: 'Abrir o auxiliar',
+	codigo_manual: 'Abriu o auxiliar à mão? Use o código da janela dele',
 } as const;
 
-/** Texto do estado do auxiliar, com o que ele está excluindo quando conectado. */
-export function textoEstadoAuxiliar(estado: EstadoAuxiliar, info: InfoAuxiliar | null, erroCaptura: string | null): string {
+/** "chrome.exe" → "chrome". */
+function semExe(nome: string): string {
+	return nome.replace(/\.exe$/i, '');
+}
+
+/**
+ * Texto do estado do auxiliar, com o que ele está excluindo quando conectado.
+ * `instalado`: já conectou antes neste navegador (o site sabe abrir o programa sozinho).
+ */
+export function textoEstadoAuxiliar(estado: EstadoAuxiliar, info: InfoAuxiliar | null, erroCaptura: string | null, instalado = false): string {
 	// O painel só aparece com "Auxiliar" escolhido: desligado = ainda não tentou.
-	if (estado === 'desligado') return TEXTO_AUXILIAR.sem_codigo;
+	if (estado === 'desligado') return instalado ? TEXTO_AUXILIAR.desligado_instalado : TEXTO_AUXILIAR.desligado_novo;
 	if (estado !== 'conectado') return TEXTO_AUXILIAR[estado];
 	if (erroCaptura) return TEXTO_AUXILIAR.falha_captura;
 	if (info?.fonte === 'tom') return TEXTO_AUXILIAR.conectado_tom;
 	if (!info) return 'Conectado.';
-	if (!info.excluindo) return TEXTO_AUXILIAR.conectado_sem_discord;
-	const nome = info.excluindo.replace(/\.exe$/i, '');
-	return info.discords > 1 ? `Conectado: som do PC sem o ${nome} (há ${info.discords} Discords abertos; só este fica de fora).` : `Conectado: som do PC sem o ${nome}.`;
+	const fora = [info.excluindo && semExe(info.excluindo), info.navegador && semExe(info.navegador)].filter((x): x is string => !!x);
+	if (fora.length === 0) return TEXTO_AUXILIAR.conectado_sem_discord;
+	const lista = fora.map((n) => `sem o ${n}`).join(' e ');
+	// Com o navegador de fora, a captura é por app e todos os Discords ficam de fora; sem ele, só um.
+	if (!info.navegador && info.discords > 1) return `Conectado: som do PC ${lista} (há ${info.discords} Discords abertos; só este fica de fora).`;
+	return `Conectado: som do PC ${lista}.`;
 }
 
 // ---------- Sala (etapa 7) ----------

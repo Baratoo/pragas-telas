@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { BASE_MS, BufferPcm, fracaoDoMedidor } from '../src/cliente/auxiliar/buffer';
-import { ConexaoAuxiliar, ESPERA_PROCURAR_MS, ESPERA_RECONECTAR_MS, permissaoRedeLocal, type EstadoPermissao, type SocketAuxiliar } from '../src/cliente/auxiliar/conexao';
-import { FECHAMENTO_AUXILIAR, lerMsgAuxiliar, normalizarCodigo, PORTA_AUXILIAR, URL_AUXILIAR, VERSAO_AUXILIAR } from '../src/cliente/auxiliar/protocolo';
+import { ConexaoAuxiliar, ESPERA_ABRINDO_MS, ESPERA_ABRIR_MS, ESPERA_PROCURAR_MS, ESPERA_RECONECTAR_MS, ESPERA_RECUSA_MS, permissaoRedeLocal, RECUSAS_ABRINDO, TENTATIVAS_ABRINDO, type EstadoPermissao, type SocketAuxiliar } from '../src/cliente/auxiliar/conexao';
+import { ALFABETO_CODIGO, ESQUEMA_AUXILIAR, FECHAMENTO_AUXILIAR, lerMsgAuxiliar, normalizarCodigo, novoCodigoSessao, PORTA_AUXILIAR, TAMANHO_CODIGO_SESSAO, URL_AUXILIAR, urlIniciar, VERSAO_AUXILIAR } from '../src/cliente/auxiliar/protocolo';
 import { fonteInicial, planoDeAudio } from '../src/cliente/captura';
 import { pedeCodigo } from '../src/cliente/ui/telaSala';
 import { TEXTO_AUXILIAR, textoEstadoAuxiliar } from '../src/cliente/ui/textos';
@@ -44,8 +44,8 @@ describe('protocolo do auxiliar', () => {
 	it('lê as mensagens conhecidas e recusa o resto', () => {
 		expect(lerMsgAuxiliar('{"tipo":"pronto","versao":1,"taxa":48000,"canais":2,"formato":"s16le"}')?.tipo).toBe('pronto');
 		expect(lerMsgAuxiliar('{"tipo":"pronto","versao":1,"taxa":44100,"canais":2,"formato":"s16le"}')).toBeNull();
-		expect(lerMsgAuxiliar('{"tipo":"estado","fonte":"wasapi","excluindo":"Discord.exe","discords":1}')).toEqual({ tipo: 'estado', fonte: 'wasapi', excluindo: 'Discord.exe', discords: 1 });
-		expect(lerMsgAuxiliar('{"tipo":"estado","fonte":"wasapi","excluindo":null}')).toEqual({ tipo: 'estado', fonte: 'wasapi', excluindo: null, discords: 0 });
+		expect(lerMsgAuxiliar('{"tipo":"estado","fonte":"wasapi","excluindo":"Discord.exe","discords":1}')).toEqual({ tipo: 'estado', fonte: 'wasapi', excluindo: 'Discord.exe', discords: 1, navegador: null });
+		expect(lerMsgAuxiliar('{"tipo":"estado","fonte":"wasapi","excluindo":null}')).toEqual({ tipo: 'estado', fonte: 'wasapi', excluindo: null, discords: 0, navegador: null });
 		expect(lerMsgAuxiliar('{"tipo":"erro","codigo":"token_incorreto"}')).toEqual({ tipo: 'erro', codigo: 'token_incorreto' });
 		for (const t of ['nada', '[]', 'null', '{"tipo":"outro"}', '{"tipo":"estado","fonte":"x","excluindo":null}']) expect(lerMsgAuxiliar(t), t).toBeNull();
 	});
@@ -245,7 +245,7 @@ describe('conexão com o auxiliar (ConexaoAuxiliar)', () => {
 		expect(sockets[0]!.url).toBe(URL_AUXILIAR);
 		expect(sockets[0]!.binaryType).toBe('arraybuffer');
 		sockets[0]!.abrir();
-		expect(JSON.parse(sockets[0]!.enviados[0]!)).toEqual({ tipo: 'ola', versao: 1, token: 'K7P29Q', substituir: true });
+		expect(JSON.parse(sockets[0]!.enviados[0]!)).toEqual({ tipo: 'ola', versao: 1, token: 'K7P29Q', substituir: true, excluir_navegador: true });
 	});
 
 	it('conexão automática (sem clique) e novas tentativas não tomam o auxiliar de outra aba', async () => {
@@ -289,11 +289,11 @@ describe('conexão com o auxiliar (ConexaoAuxiliar)', () => {
 		expect(pcmRecebido).not.toHaveBeenCalled();
 		s.texto(PRONTO);
 		expect(c.estado).toBe('conectado');
-		expect(aceito).toHaveBeenCalledWith('ABC234');
+		expect(aceito).toHaveBeenCalledWith('ABC234', null);
 		s.onmessage?.({ data: new ArrayBuffer(8) });
 		expect(pcmRecebido).toHaveBeenCalledTimes(1);
 		s.texto({ tipo: 'estado', fonte: 'wasapi', excluindo: 'Discord.exe', discords: 1 });
-		expect(c.info).toEqual({ fonte: 'wasapi', excluindo: 'Discord.exe', discords: 1 });
+		expect(c.info).toEqual({ fonte: 'wasapi', excluindo: 'Discord.exe', discords: 1, navegador: null });
 		s.texto({ tipo: 'erro', codigo: 'captura_falhou', detalhe: 'IAudioClient.Start: 0x88890004' });
 		expect(c.erroCaptura).toContain('0x88890004');
 	});
@@ -394,6 +394,110 @@ describe('conexão com o auxiliar (ConexaoAuxiliar)', () => {
 	});
 });
 
+describe('aberto pelo site (pragas://), encerrar e tirar o navegador da captura', () => {
+	it('código de sessão: 16 caracteres do alfabeto do auxiliar, sem viés (descarta bytes >= 248)', () => {
+		let n = 0;
+		const bytes = (a: Uint8Array<ArrayBuffer>) => {
+			for (let i = 0; i < a.length; i++) a[i] = (n++ * 37) % 256;
+			return a;
+		};
+		const codigo = novoCodigoSessao(bytes);
+		expect(codigo).toHaveLength(TAMANHO_CODIGO_SESSAO);
+		expect([...codigo].every((ch) => ALFABETO_CODIGO.includes(ch))).toBe(true);
+		// Só bytes altos (>= 248, que enviesariam): nunca usados; o gerador pede mais.
+		let chamadas = 0;
+		const ruins = (a: Uint8Array<ArrayBuffer>) => a.fill(chamadas++ < 2 ? 250 : 5);
+		expect(novoCodigoSessao(ruins)).toBe(ALFABETO_CODIGO[5]!.repeat(16));
+		expect(chamadas).toBe(3);
+	});
+
+	it('endereço exatamente no formato que o auxiliar aceita, e o alfabeto é o mesmo do C#', () => {
+		expect(urlIniciar('ABCDEFGH23456789')).toBe('pragas://iniciar?token=ABCDEFGH23456789');
+		expect(lerArquivo('auxiliar/Handshake.cs')).toContain(`ALFABETO = "${ALFABETO_CODIGO}"`);
+		expect(lerArquivo('auxiliar/Instalacao.cs')).toContain(`ESQUEMA = "${ESQUEMA_AUXILIAR}"`);
+	});
+
+	it('abrir: espera o programa subir e tenta de meio em meio segundo até conectar', async () => {
+		const { c, sockets, agendados } = montar();
+		c.abrir('CODIGOSESSAO2345');
+		expect(c.estado).toBe('abrindo');
+		expect(sockets).toHaveLength(0);
+		expect(agendados[0]!.ms).toBe(ESPERA_ABRIR_MS);
+		agendados[0]!.fn();
+		sockets[0]!.cair(1006); // ainda subindo
+		await tick();
+		expect(c.estado).toBe('abrindo');
+		expect(agendados[1]!.ms).toBe(ESPERA_ABRINDO_MS);
+		agendados[1]!.fn();
+		sockets[1]!.abrir();
+		expect(JSON.parse(sockets[1]!.enviados[0]!)).toMatchObject({ token: 'CODIGOSESSAO2345', substituir: true });
+		sockets[1]!.texto(PRONTO);
+		expect(c.estado).toBe('conectado');
+	});
+
+	it('abrir: desiste depois de ~20 s e cai no "não encontrado" de sempre', async () => {
+		const { c, sockets, agendados } = montar();
+		c.abrir('CODIGOSESSAO2345');
+		for (let i = 0; i < TENTATIVAS_ABRINDO; i++) {
+			agendados.at(-1)!.fn();
+			sockets.at(-1)!.cair(1006);
+			await tick();
+		}
+		expect(c.estado).toBe('nao_encontrado');
+		expect(agendados.at(-1)!.ms).toBe(ESPERA_PROCURAR_MS);
+	});
+
+	it('abrir: código recusado poucas vezes (ainda a caminho do auxiliar já aberto), depois para', async () => {
+		const { c, sockets, agendados } = montar();
+		c.abrir('CODIGOSESSAO2345');
+		for (let i = 0; i < RECUSAS_ABRINDO; i++) {
+			agendados.at(-1)!.fn();
+			sockets.at(-1)!.abrir();
+			sockets.at(-1)!.cair(4001);
+			await tick();
+			expect(c.estado).toBe('abrindo');
+			expect(agendados.at(-1)!.ms).toBe(ESPERA_RECUSA_MS);
+		}
+		const antes = agendados.length;
+		agendados.at(-1)!.fn();
+		sockets.at(-1)!.abrir();
+		sockets.at(-1)!.cair(4001);
+		await tick();
+		expect(c.estado).toBe('codigo_incorreto');
+		expect(agendados).toHaveLength(antes);
+	});
+
+	it('encerrar: manda {"tipo":"encerrar"} antes de fechar; sem conexão, não manda nada', () => {
+		const { c, sockets } = montar();
+		c.ligar('ABC234');
+		sockets[0]!.abrir();
+		sockets[0]!.texto(PRONTO);
+		c.encerrar();
+		expect(sockets[0]!.enviados.map((m) => JSON.parse(m))).toContainEqual({ tipo: 'encerrar' });
+		expect(sockets[0]!.fechado).toBe(1000);
+		expect(c.estado).toBe('desligado');
+		c.encerrar(); // já desligado: sem erro
+	});
+
+	it('tirar o navegador da captura: vai no "ola" e, conectado, num "configurar"', () => {
+		const { c, sockets } = montar();
+		c.configurar(false); // antes de conectar: só guarda
+		c.ligar('ABC234');
+		sockets[0]!.abrir();
+		expect(JSON.parse(sockets[0]!.enviados[0]!).excluir_navegador).toBe(false);
+		sockets[0]!.texto(PRONTO);
+		c.configurar(true);
+		expect(JSON.parse(sockets[0]!.enviados.at(-1)!)).toEqual({ tipo: 'configurar', excluir_navegador: true });
+		sockets[0]!.texto({ tipo: 'estado', fonte: 'wasapi', excluindo: 'Discord.exe', discords: 1, navegador: 'chrome.exe' });
+		expect(c.info?.navegador).toBe('chrome.exe');
+	});
+
+	it('o "pronto" traz a versão do programa (para saber que o pragas:// está instalado)', () => {
+		expect(lerMsgAuxiliar(JSON.stringify({ ...PRONTO, app: '1.2.3' }))).toMatchObject({ app: '1.2.3' });
+		expect(lerMsgAuxiliar(JSON.stringify(PRONTO))).toMatchObject({ app: null });
+	});
+});
+
 describe('permissão de rede local (nome muda entre versões do Chrome)', () => {
 	it('tenta os nomes conhecidos em ordem e usa o primeiro que o navegador aceitar', async () => {
 		const query = vi.fn(async ({ name }: { name: string }) => {
@@ -448,12 +552,16 @@ describe('fonte de áudio (Nenhum / Do navegador / Auxiliar)', () => {
 	});
 
 	it('textos do estado: o que está sendo excluído, Discord fechado e tom de teste', () => {
-		expect(textoEstadoAuxiliar('conectado', { fonte: 'wasapi', excluindo: 'Discord.exe', discords: 1 }, null)).toBe('Conectado: som do PC sem o Discord.');
-		expect(textoEstadoAuxiliar('conectado', { fonte: 'wasapi', excluindo: 'DiscordPTB.exe', discords: 2 }, null)).toMatch(/sem o DiscordPTB.*2 Discords/);
-		expect(textoEstadoAuxiliar('conectado', { fonte: 'wasapi', excluindo: null, discords: 0 }, null)).toBe(TEXTO_AUXILIAR.conectado_sem_discord);
-		expect(textoEstadoAuxiliar('conectado', { fonte: 'tom', excluindo: null, discords: 0 }, null)).toBe(TEXTO_AUXILIAR.conectado_tom);
+		expect(textoEstadoAuxiliar('conectado', { fonte: 'wasapi', excluindo: 'Discord.exe', discords: 1, navegador: null }, null)).toBe('Conectado: som do PC sem o Discord.');
+		expect(textoEstadoAuxiliar('conectado', { fonte: 'wasapi', excluindo: 'DiscordPTB.exe', discords: 2, navegador: null }, null)).toMatch(/sem o DiscordPTB.*2 Discords/);
+		expect(textoEstadoAuxiliar('conectado', { fonte: 'wasapi', excluindo: null, discords: 0, navegador: null }, null)).toBe(TEXTO_AUXILIAR.conectado_sem_discord);
+		expect(textoEstadoAuxiliar('conectado', { fonte: 'tom', excluindo: null, discords: 0, navegador: null }, null)).toBe(TEXTO_AUXILIAR.conectado_tom);
 		expect(textoEstadoAuxiliar('conectado', null, 'x')).toBe(TEXTO_AUXILIAR.falha_captura);
-		expect(textoEstadoAuxiliar('desligado', null, null)).toBe(TEXTO_AUXILIAR.sem_codigo);
+		expect(textoEstadoAuxiliar('desligado', null, null)).toBe(TEXTO_AUXILIAR.desligado_novo);
+		expect(textoEstadoAuxiliar('desligado', null, null, true)).toBe(TEXTO_AUXILIAR.desligado_instalado);
+		// Navegador de fora: captura por app, todos os Discords ficam de fora.
+		expect(textoEstadoAuxiliar('conectado', { fonte: 'wasapi', excluindo: 'Discord.exe', discords: 2, navegador: 'chrome.exe' }, null)).toBe('Conectado: som do PC sem o Discord e sem o chrome.');
+		expect(textoEstadoAuxiliar('conectado', { fonte: 'wasapi', excluindo: null, discords: 0, navegador: 'msedge.exe' }, null)).toBe('Conectado: som do PC sem o msedge.');
 	});
 
 	it('o campo do código aparece quando falta código ou ele foi recusado, e some conectado', () => {

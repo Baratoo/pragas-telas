@@ -48,6 +48,26 @@ static class Processos
         return (raizes.FirstOrDefault(r => Arvore(todos, r.Pid).Overlaps(comSom)) ?? raizes[0], raizes.Count);
     }
 
+    /// <summary>Todas as raízes de Discord abertas (normal, PTB, Canary).</summary>
+    public static List<Processo> Discords(Dictionary<uint, Processo> todos) =>
+        NOMES_DISCORD.SelectMany(n => Raizes(todos, n)).OrderBy(p => p.Pid).ToList();
+
+    /// <summary>
+    /// Sobe pelos pais de MESMO nome até a raiz (ex.: processo de rede do Edge → msedge.exe principal).
+    /// Para no primeiro pai com outro nome, que pode ser um PID reaproveitado.
+    /// </summary>
+    public static Processo? RaizDe(Dictionary<uint, Processo> todos, uint pid)
+    {
+        if (!todos.TryGetValue(pid, out var atual)) return null;
+        for (var passos = 0; passos < 64; passos++)
+        {
+            if (atual.PidPai == atual.Pid || !todos.TryGetValue(atual.PidPai, out var pai)) break;
+            if (!pai.Nome.Equals(atual.Nome, StringComparison.OrdinalIgnoreCase)) break;
+            atual = pai;
+        }
+        return atual;
+    }
+
     /// <summary>A raiz e todos os descendentes.</summary>
     public static HashSet<uint> Arvore(Dictionary<uint, Processo> todos, uint raiz)
     {

@@ -17,22 +17,57 @@ export const FECHAMENTO_AUXILIAR = {
 	ocupado: 4005,
 } as const;
 
-/** `substituir: false`: se outra aba estiver usando o auxiliar, recusa (ocupado) em vez de tomar o lugar dela. */
-export type OlaAuxiliar = { tipo: 'ola'; versao: number; token: string; substituir: boolean };
+/**
+ * `substituir: false`: se outra aba estiver usando o auxiliar, recusa (ocupado) em vez de tomar o lugar dela.
+ * `excluir_navegador`: tira da captura o navegador desta conexão (para assistir no mesmo PC sem eco).
+ */
+export type OlaAuxiliar = { tipo: 'ola'; versao: number; token: string; substituir: boolean; excluir_navegador: boolean };
+
+/** Site → auxiliar, depois do "pronto". */
+export type MsgParaAuxiliar =
+	/** Parei de compartilhar: o auxiliar aberto pelo site fecha. */
+	| { tipo: 'encerrar' }
+	| { tipo: 'configurar'; excluir_navegador: boolean };
 
 export type InfoAuxiliar = {
 	/** "wasapi": som do PC; "tom": tom de teste (--tom). */
 	fonte: 'wasapi' | 'tom';
 	/** Processo excluído (ex.: "Discord.exe"); null = Discord fechado, vai o som do PC inteiro. */
 	excluindo: string | null;
-	/** Quantos Discords estão abertos (só um é excluído). */
+	/** Quantos Discords estão abertos (todos ficam de fora). */
 	discords: number;
+	/** Navegador tirado da captura (ex.: "chrome.exe"); null = não excluído (ou não identificado). */
+	navegador: string | null;
 };
 
 export type MsgAuxiliar =
-	| { tipo: 'pronto'; versao: number; taxa: number; canais: number; formato: string }
+	| { tipo: 'pronto'; versao: number; taxa: number; canais: number; formato: string; app: string | null }
 	| ({ tipo: 'estado' } & InfoAuxiliar)
 	| { tipo: 'erro'; codigo: string; detalhe?: string };
+
+/** Endereço que o Windows entrega ao auxiliar (registrado em HKCU pelo próprio auxiliar). */
+export const ESQUEMA_AUXILIAR = 'pragas';
+export const ALFABETO_CODIGO = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+/** Tamanho do código gerado pelo site a cada abertura (o auxiliar aceita de 6 a 32). */
+export const TAMANHO_CODIGO_SESSAO = 16;
+
+/** Código de uso único para uma abertura do auxiliar. `aleatorio`: crypto.getRandomValues. */
+export function novoCodigoSessao(aleatorio: (a: Uint8Array<ArrayBuffer>) => Uint8Array<ArrayBuffer>): string {
+	const n = ALFABETO_CODIGO.length; // 31
+	const limite = 256 - (256 % n); // descarta o resto para não enviesar
+	let s = '';
+	while (s.length < TAMANHO_CODIGO_SESSAO) {
+		for (const b of aleatorio(new Uint8Array(32))) {
+			if (b < limite && s.length < TAMANHO_CODIGO_SESSAO) s += ALFABETO_CODIGO[b % n];
+		}
+	}
+	return s;
+}
+
+/** pragas://iniciar?token=… (o auxiliar só aceita exatamente este formato). */
+export function urlIniciar(codigo: string): string {
+	return `${ESQUEMA_AUXILIAR}://iniciar?token=${codigo}`;
+}
 
 /** Lê uma mensagem de texto do auxiliar; null se não for reconhecida. */
 export function lerMsgAuxiliar(texto: string): MsgAuxiliar | null {
@@ -47,11 +82,11 @@ export function lerMsgAuxiliar(texto: string): MsgAuxiliar | null {
 	switch (o.tipo) {
 		case 'pronto':
 			return typeof o.versao === 'number' && o.taxa === TAXA_AUXILIAR && o.canais === 2 && o.formato === 's16le'
-				? { tipo: 'pronto', versao: o.versao, taxa: o.taxa, canais: o.canais, formato: o.formato }
+				? { tipo: 'pronto', versao: o.versao, taxa: o.taxa, canais: o.canais, formato: o.formato, app: typeof o.app === 'string' ? o.app : null }
 				: null;
 		case 'estado':
 			return (o.fonte === 'wasapi' || o.fonte === 'tom') && (o.excluindo === null || typeof o.excluindo === 'string')
-				? { tipo: 'estado', fonte: o.fonte, excluindo: o.excluindo, discords: typeof o.discords === 'number' ? o.discords : 0 }
+				? { tipo: 'estado', fonte: o.fonte, excluindo: o.excluindo, discords: typeof o.discords === 'number' ? o.discords : 0, navegador: typeof o.navegador === 'string' ? o.navegador : null }
 				: null;
 		case 'erro':
 			return typeof o.codigo === 'string' ? { tipo: 'erro', codigo: o.codigo, ...(typeof o.detalhe === 'string' && { detalhe: o.detalhe }) } : null;

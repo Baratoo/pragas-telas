@@ -6,12 +6,14 @@
 // - O nome da permissão mudou entre versões ('loopback-network', 'local-network',
 //   'local-network-access'): consultamos os três; se nenhum existir, o estado fica "desconhecido".
 // - Recusada: o WebSocket falha igual a "auxiliar fechado"; a consulta separa os dois casos.
-import { FECHAMENTO_AUXILIAR, lerMsgAuxiliar, normalizarCodigo, URL_AUXILIAR, VERSAO_AUXILIAR, type InfoAuxiliar, type OlaAuxiliar } from './protocolo';
+import { FECHAMENTO_AUXILIAR, lerMsgAuxiliar, normalizarCodigo, URL_AUXILIAR, VERSAO_AUXILIAR, type InfoAuxiliar, type MsgParaAuxiliar, type OlaAuxiliar } from './protocolo';
 
 export type EstadoAuxiliar =
 	| 'desligado'
 	| 'sem_codigo'
 	| 'conectando'
+	/** O site acabou de abrir o auxiliar (pragas://): tenta de meio em meio segundo enquanto ele sobe. */
+	| 'abrindo'
 	| 'conectado'
 	/** Estava conectado e caiu: tentando de novo. */
 	| 'reconectando'
@@ -61,19 +63,29 @@ export async function permissaoRedeLocal(perms: Pick<Permissions, 'query'> | und
 /** Espera entre tentativas: logo depois de cair, e quando o auxiliar não foi encontrado. */
 export const ESPERA_RECONECTAR_MS = 1000;
 export const ESPERA_PROCURAR_MS = 4000;
+/** Depois de abrir pelo pragas://: espera o programa subir e tenta de meio em meio segundo (até ~20 s). */
+export const ESPERA_ABRIR_MS = 700;
+export const ESPERA_ABRINDO_MS = 500;
+export const TENTATIVAS_ABRINDO = 40;
+/** Código recusado logo depois de abrir: o código novo pode ainda estar a caminho do auxiliar que já estava aberto. */
+export const RECUSAS_ABRINDO = 3;
+export const ESPERA_RECUSA_MS = 1000;
 
 export class ConexaoAuxiliar {
 	private ws: SocketAuxiliar | null = null;
 	private codigo = '';
 	private desejado = false;
 	private substituir = false;
+	private excluirNavegador = true;
+	private abrindoRestantes = 0;
+	private recusasAbrindo = 0;
 	private cancelarEspera: (() => void) | null = null;
 	private _estado: EstadoAuxiliar = 'desligado';
 	private _info: InfoAuxiliar | null = null;
 	private _erroCaptura: string | null = null;
 	private ouvirEstado: ((e: EstadoAuxiliar) => void) | null = null;
 	private ouvirPcm: ((pcm: ArrayBuffer) => void) | null = null;
-	private ouvirAceito: ((codigo: string) => void) | null = null;
+	private ouvirAceito: ((codigo: string, app: string | null) => void) | null = null;
 
 	constructor(private readonly deps: DependenciasAuxiliar) {}
 
@@ -98,7 +110,7 @@ export class ConexaoAuxiliar {
 		this.ouvirPcm = fn;
 	}
 	/** O auxiliar aceitou este código (para lembrar no navegador). */
-	aoAceito(fn: (codigo: string) => void): void {
+	aoAceito(fn: (codigo: string, app: string | null) => void): void {
 		this.ouvirAceito = fn;
 	}
 
@@ -112,8 +124,45 @@ export class ConexaoAuxiliar {
 		this.parar();
 		this.desejado = true;
 		this.substituir = substituir;
+		this.abrindoRestantes = 0;
 		if (!this.codigo) return this.mudar('sem_codigo');
 		this.tentar();
+	}
+
+	/**
+	 * O site acabou de abrir o auxiliar com este código (pragas://iniciar?token=…):
+	 * espera ele subir e tenta várias vezes seguidas antes de desistir.
+	 */
+	abrir(codigo: string): void {
+		this.codigo = normalizarCodigo(codigo);
+		this.parar();
+		this.desejado = true;
+		this.substituir = true;
+		this.abrindoRestantes = TENTATIVAS_ABRINDO;
+		this.recusasAbrindo = 0;
+		this.mudar('abrindo');
+		this.esperar(ESPERA_ABRIR_MS);
+	}
+
+	/** Tirar (ou não) da captura o navegador desta aba. Vale na hora se já estiver conectado. */
+	configurar(excluirNavegador: boolean): void {
+		this.excluirNavegador = excluirNavegador;
+		this.enviar({ tipo: 'configurar', excluir_navegador: excluirNavegador });
+	}
+
+	/** Parei de compartilhar: pede ao auxiliar aberto pelo site que feche, e desliga. */
+	encerrar(): void {
+		this.enviar({ tipo: 'encerrar' });
+		this.desligar();
+	}
+
+	private enviar(m: MsgParaAuxiliar): void {
+		if (!this.conectado || !this.ws) return;
+		try {
+			this.ws.send(JSON.stringify(m));
+		} catch {
+			// já fechando
+		}
 	}
 
 	desligar(): void {
@@ -141,7 +190,7 @@ export class ConexaoAuxiliar {
 
 	private tentar(): void {
 		this.cancelarEspera = null;
-		if (this._estado !== 'reconectando' && this._estado !== 'nao_encontrado' && this._estado !== 'bloqueado') this.mudar('conectando');
+		if (!['reconectando', 'nao_encontrado', 'bloqueado', 'abrindo'].includes(this._estado)) this.mudar('conectando');
 		let ws: SocketAuxiliar;
 		try {
 			ws = this.deps.criarSocket(URL_AUXILIAR);
@@ -154,11 +203,14 @@ export class ConexaoAuxiliar {
 		this.ws = ws;
 		let abriu = false;
 		let pronto = false;
-		const substituir = this.substituir;
-		this.substituir = false; // a partir daqui, só tentativas automáticas
 		ws.onopen = () => {
 			abriu = true;
-			ws.send(JSON.stringify({ tipo: 'ola', versao: VERSAO_AUXILIAR, token: this.codigo, substituir } satisfies OlaAuxiliar));
+			// Só a primeira conexão que abre pode tomar o lugar de outra aba; as seguintes são automáticas.
+			const substituir = this.substituir;
+			this.substituir = false;
+			ws.send(
+				JSON.stringify({ tipo: 'ola', versao: VERSAO_AUXILIAR, token: this.codigo, substituir, excluir_navegador: this.excluirNavegador } satisfies OlaAuxiliar),
+			);
 		};
 		ws.onmessage = (e) => {
 			if (typeof e.data !== 'string') {
@@ -169,10 +221,11 @@ export class ConexaoAuxiliar {
 			if (m?.tipo === 'pronto') {
 				if (m.versao !== VERSAO_AUXILIAR) return;
 				pronto = true;
-				this.ouvirAceito?.(this.codigo);
+				this.abrindoRestantes = 0;
+				this.ouvirAceito?.(this.codigo, m.app);
 				this.mudar('conectado');
 			} else if (m?.tipo === 'estado') {
-				this._info = { fonte: m.fonte, excluindo: m.excluindo, discords: m.discords };
+				this._info = { fonte: m.fonte, excluindo: m.excluindo, discords: m.discords, navegador: m.navegador };
 				this._erroCaptura = null;
 				this.avisar();
 			} else if (m?.tipo === 'erro' && m.codigo === 'captura_falhou') {
@@ -185,6 +238,13 @@ export class ConexaoAuxiliar {
 			this.ws = null;
 			this._info = null;
 			if (!this.desejado) return;
+			if (!pronto && this.abrindoRestantes > 0) {
+				// Abrindo: o código pode ainda não ter chegado ao auxiliar que já estava aberto (poucas vezes,
+				// porque cada recusa conta lá); e o programa pode ainda estar subindo.
+				if (e.code === FECHAMENTO_AUXILIAR.token_incorreto && ++this.recusasAbrindo <= RECUSAS_ABRINDO) return this.esperar(ESPERA_RECUSA_MS);
+				if (e.code !== FECHAMENTO_AUXILIAR.token_incorreto && !abriu && --this.abrindoRestantes > 0) return this.esperar(ESPERA_ABRINDO_MS);
+				this.abrindoRestantes = 0;
+			}
 			switch (e.code) {
 				case FECHAMENTO_AUXILIAR.token_incorreto:
 					return this.mudar('codigo_incorreto'); // não tenta de novo: cada erro conta no auxiliar

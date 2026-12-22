@@ -69,10 +69,16 @@ let salaDaCaptura: IdSala | null = null;
 
 // ---------- áudio da transmissão: nenhum, do navegador ou do auxiliar nativo ----------
 const CHAVE_FONTE_AUDIO = 'pragas-telas:fonte-audio';
-const auxiliar = new ControleAuxiliar({
-	estado: (e, info, erro) => sala.auxiliar(e, info, erro),
-	nivel: (m) => sala.nivelAuxiliar(m),
-});
+const auxiliar = new ControleAuxiliar(
+	{
+		estado: (e, info, erro) => sala.auxiliar(e, info, erro, auxiliar.instalado),
+		nivel: (m) => sala.nivelAuxiliar(m),
+	},
+	// Programa externo: o Chrome/Edge pergunta antes de abrir (com "sempre permitir") e não sai da página.
+	(url) => {
+		location.href = url;
+	},
+);
 /** A cópia da faixa do auxiliar usada pela transmissão atual (parada ao parar de compartilhar). */
 let audioAuxiliar: MediaStreamTrack | null = null;
 
@@ -84,9 +90,16 @@ function definirFonte(f: FonteAudio, clique: boolean): void {
 	} catch {
 		// sem storage
 	}
-	if (f !== 'auxiliar') return auxiliar.desligar();
+	if (f !== 'auxiliar') {
+		// Trocou de fonte: o auxiliar aberto pelo site fecha (salvo durante uma transmissão com ele).
+		if (!audioAuxiliar) auxiliar.encerrar();
+		return auxiliar.desligar();
+	}
+	// Já instalado: o site abre o auxiliar sozinho ao compartilhar (ou no botão "Abrir o auxiliar").
+	if (auxiliar.instalado) return;
+	// Ainda não: tenta um auxiliar aberto à mão, com o código lembrado.
 	const parado = ['desligado', 'sem_codigo', 'nao_encontrado', 'em_outra_aba'].includes(auxiliar.estado);
-	if (clique && parado) auxiliar.conectar(auxiliar.codigoLembrado);
+	if (clique && parado && auxiliar.codigoLembrado) auxiliar.conectar(auxiliar.codigoLembrado);
 	else if (!clique) void auxiliar.conectarSePermitido(auxiliar.codigoLembrado, ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname));
 }
 
@@ -150,9 +163,13 @@ const sala = criarTelaSala(
 		},
 		aoCompartilhar(fonte) {
 			// Chamado direto do clique: getDisplayMedia roda sem nenhum await antes.
-			// Sem o auxiliar conectado, "auxiliar" cai no áudio do navegador (fallback obrigatório).
-			const plano = planoDeAudio(fonte, auxiliar.conectado, cap);
+			// Sem o auxiliar (nem conectado, nem instalado para abrir agora), "auxiliar" cai no áudio do
+			// navegador (fallback obrigatório).
+			const abrirAgora = fonte === 'auxiliar' && !auxiliar.ativo && auxiliar.instalado;
+			const plano = planoDeAudio(fonte, auxiliar.ativo || abrirAgora, cap);
 			const promessa = captura.iniciar(plano.pedirAudioNavegador);
+			// Depois do getDisplayMedia, ainda no mesmo clique: abre o auxiliar pelo pragas://.
+			if (abrirAgora) auxiliar.abrir();
 			auxiliar.retomar();
 			sala.ocupado(true);
 			sala.status('');
@@ -167,6 +184,13 @@ const sala = criarTelaSala(
 		},
 		aoConectarAuxiliar(codigo) {
 			auxiliar.conectar(codigo);
+		},
+		aoAbrirAuxiliar() {
+			auxiliar.abrir();
+		},
+		aoExcluirNavegador(sim) {
+			auxiliar.definirExcluirNavegador(sim);
+			if (audioAuxiliar) ajustarEcoAuxiliar();
 		},
 		aoAtrasoAuxiliar(ms) {
 			auxiliar.definirAtraso(ms);
@@ -235,13 +259,12 @@ function tratarCaptura(r: ResultadoCaptura, onde: IdSala | null, plano: PlanoAud
 			if (plano.aviso) avisos.push(TEXTO_AUXILIAR[plano.aviso]);
 			// Auxiliar: vídeo do getDisplayMedia (pedido com audio:false) + a trilha do auxiliar.
 			const faixaAuxiliar = plano.usarAuxiliar ? auxiliar.faixaParaTransmitir() : null;
-			if (plano.usarAuxiliar && !faixaAuxiliar) avisos.push(TEXTO_AUXILIAR.auxiliar_ausente_sem_audio); // caiu com o seletor aberto
+			if (plano.usarAuxiliar && !faixaAuxiliar) avisos.push(TEXTO_AUXILIAR.auxiliar_nao_abriu); // caiu com o seletor aberto
 			audioAuxiliar = faixaAuxiliar;
 			transporte.definirTransmissao(faixaAuxiliar ? new MediaStream([r.video, faixaAuxiliar]) : r.stream); // pronto para atender pedidos de assistir
 			sala.compartilhando(r.video, avisos);
 			if (faixaAuxiliar) {
-				// O auxiliar também pega o som deste navegador: o que eu assistir voltaria para os outros.
-				sala.modoEco(true, TEXTO_SALA.eco_auxiliar);
+				ajustarEcoAuxiliar();
 			} else {
 				// Tela inteira com áudio: o que eu assistir volta para os outros → assistidas começam mudas.
 				sala.modoEco(r.avisos.includes('eco'));
@@ -263,12 +286,23 @@ function tratarCaptura(r: ResultadoCaptura, onde: IdSala | null, plano: PlanoAud
 	}
 }
 
+/**
+ * Transmitindo com o auxiliar: sem o navegador de fora da captura, o que eu assistir voltaria para os
+ * outros → assistidas começam mudas. Com ele de fora (padrão), dá para assistir com som.
+ */
+function ajustarEcoAuxiliar(): void {
+	sala.modoEco(!auxiliar.excluirNavegador, TEXTO_SALA.eco_auxiliar);
+}
+
 /** Para a captura local. `avisarServidor`: manda `compartilhando {ativo: false}` (se ainda estou na sala). */
 function pararCaptura(avisarServidor: boolean): void {
 	// Pelo nosso estado, não por captura.ativa: no "ended" a Captura já se desligou sozinha.
 	const estava = salaDaCaptura !== null;
 	captura.parar(); // também invalida um seletor ainda aberto
-	audioAuxiliar?.stop(); // só a cópia: a trilha do auxiliar continua para a próxima vez
+	if (audioAuxiliar) {
+		audioAuxiliar.stop(); // só a cópia: a trilha continua para a próxima vez
+		auxiliar.encerrar(); // o auxiliar aberto pelo site fecha; abre de novo no próximo "Compartilhar"
+	}
 	audioAuxiliar = null;
 	transporte.definirTransmissao(null); // fecha as conexões com quem me assistia
 	salaDaCaptura = null;
@@ -427,8 +461,8 @@ addEventListener('pagehide', () => {
 	} catch {
 		// ignora
 	}
-	sala.valoresAuxiliar(auxiliar.codigoLembrado, auxiliar.atraso);
-	sala.auxiliar(auxiliar.estado, null, null);
+	sala.valoresAuxiliar(auxiliar.codigoLembrado, auxiliar.atraso, auxiliar.excluirNavegador);
+	sala.auxiliar(auxiliar.estado, null, null, auxiliar.instalado);
 	definirFonte(fonteInicial(salva, cap), false);
 }
 

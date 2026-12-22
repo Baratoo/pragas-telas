@@ -229,3 +229,44 @@ conectar a `ws://127.0.0.1:47913`.
 - **Edge sem janela, com CDP** (auxiliar em `--tom`): conecta com o código, o medidor mexe, o atraso de 200 ms dá
   um buffer de ~240 ms, B recebe vídeo e áudio e ouve o tom de 440 Hz, a segunda aba não toma o auxiliar, e parar a
   transmissão não desconecta o auxiliar.
+
+## Fase 2, etapa 2: abrir pelo site, fechar sozinho e assistir sem eco
+
+Precisa do .NET 8 SDK (a etapa 3 entrega o `.exe` pronto). Deixe o Discord aberto numa call e um vídeo tocando
+em outro programa.
+
+### Preparação
+```powershell
+dotnet build auxiliar -c Release
+auxiliar/bin/Release/net8.0/pragas-auxiliar.exe registrar --dev   # pragas:// → este exe, aceitando localhost
+npm run dev                                                       # outro terminal
+```
+O log fica em `%LOCALAPPDATA%\Pragas-Telas\auxiliar.log` (abra no Bloco de Notas para conferir cada passo).
+
+| # | Faça | Esperado |
+|---|---|---|
+| 1 | Em http://localhost:8787, entre numa sala, escolha **Auxiliar** e clique em **Abrir o auxiliar** | O Edge/Chrome pergunta se pode abrir o Pragas Telas. Confirme (marque "sempre permitir"). Em ~1 s: "Abrindo o auxiliar…" e depois "Conectado: som do PC sem o Discord e sem o msedge." (ou chrome). **Nenhuma janela preta** aparece. |
+| 2 | Clique em **Compartilhar tela**, escolha uma janela | Compartilha. No log: "Capturando tudo, menos Discord.exe e msedge.exe (mistura por app)". |
+| 3 | Em outra janela (anônima), entre como B e **assista** A | B ouve o vídeo do outro programa, não ouve a call. |
+| 4 | Em A, **assista** a tela de B (B compartilhando uma aba com som, pelo "Do navegador") | A ouve B **com som** (sem começar mudo) e B **não** ouve o próprio som voltando pela tela de A. |
+| 5 | Em A, desmarque **Tirar o som deste navegador** | "Conectado: som do PC sem o Discord." As telas que A assiste ficam mudas, com o aviso de eco. Marque de novo: volta ao passo 4. |
+| 6 | Em A, clique em **Parar** | O auxiliar fecha na hora (log: "Encerrando: o site pediu"). O painel diz "O auxiliar abre sozinho quando você compartilhar…". |
+| 7 | Clique em **Compartilhar tela** de novo | O seletor de tela abre **e** o auxiliar abre junto (sem pergunta, se marcou "sempre permitir"). O som entra em ~1 s. **Anote** se o Chrome deixou abrir o programa no mesmo clique do seletor. |
+| 8 | Com A transmitindo pelo auxiliar, **feche a aba** de A | Em ~3 s o auxiliar fecha (log: "o site desconectou"). Confira no Gerenciador de Tarefas: nenhum `pragas-auxiliar.exe`. |
+| 9 | Clique em **Abrir o auxiliar** duas vezes seguidas | Abre um só. No log: "Já havia um auxiliar aberto: o código novo foi entregue a ele." Conecta normalmente. |
+| 10 | Abra o auxiliar à mão num terminal (`pragas-auxiliar.exe --dev`), conecte pelo código em "Abriu o auxiliar à mão?" e compartilhe/pare | Ao parar, o auxiliar **continua aberto** (só a captura para). |
+| 11 | **Fallback:** rode `pragas-auxiliar.exe desregistrar`, limpe os dados do site (ou use outro perfil) e compartilhe com "Auxiliar" | Nada tenta abrir sozinho; compartilha com o áudio do navegador e avisa, igual à etapa 1. |
+| 12 | Abra `pragas://iniciar?token=X` e `pragas://outra?token=ABCDEFGH` na barra de endereço | Nada acontece (o log diz "Endereço pragas:// recusado"). |
+
+No fim, para limpar: `pragas-auxiliar.exe desregistrar`.
+
+### Automatizado (fase 2, etapa 2)
+- `tests/auxiliar-protocolo.test.ts`: aberto pelo `pragas://` usa o código da URL e fecha 3 s depois de a conexão
+  cair; endereços recusados (sem token, token curto, outro caminho, outra ação, algo depois da URL) saem com 2;
+  `encerrar` fecha na hora; já aberto → entrega o código pelo pipe e sai; `excluir_navegador` identifica o processo
+  do cliente (o `node.exe` do teste) e `configurar` desliga; `registrar`/`desregistrar` num esquema de teste;
+  autoteste do misturador.
+- `tests/auxiliar.test.ts`: código de sessão (tamanho, alfabeto igual ao C#, sem viés), `urlIniciar`, estado
+  "abrindo" (espera, tentativas, desistência, recusas toleradas), `encerrar`, `configurar` e os textos novos.
+- Captura real (fora dos testes, porque depende do som do PC): com um tom tocando em outro processo e
+  `excluir_navegador`, chegaram 3,95 s de áudio em 4 s com o tom; sem nada tocando, silêncio.

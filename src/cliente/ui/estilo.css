@@ -689,8 +689,27 @@ body {
 
 .auxiliar[hidden],
 .auxiliar-codigo[hidden],
-.auxiliar-linha[hidden] {
+.auxiliar-linha[hidden],
+.auxiliar-manual[hidden],
+.auxiliar .botao[hidden] {
 	display: none;
+}
+
+.auxiliar-opcao {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--cor-texto-2);
+	cursor: pointer;
+}
+
+.auxiliar-opcao input {
+	accent-color: var(--cor-roxo);
+}
+
+.auxiliar-manual summary {
+	cursor: pointer;
+	margin-bottom: 6px;
 }
 
 .auxiliar-estado {

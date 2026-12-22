@@ -5,10 +5,10 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { BASE_MS, BufferPcm, fracaoDoMedidor } from '../src/cliente/auxiliar/buffer';
 import { ConexaoAuxiliar, ESPERA_ABRINDO_MS, ESPERA_ABRIR_MS, ESPERA_PROCURAR_MS, ESPERA_RECONECTAR_MS, ESPERA_RECUSA_MS, permissaoRedeLocal, RECUSAS_ABRINDO, TENTATIVAS_ABRINDO, type EstadoPermissao, type SocketAuxiliar } from '../src/cliente/auxiliar/conexao';
-import { ALFABETO_CODIGO, ESQUEMA_AUXILIAR, FECHAMENTO_AUXILIAR, lerMsgAuxiliar, normalizarCodigo, novoCodigoSessao, PORTA_AUXILIAR, TAMANHO_CODIGO_SESSAO, URL_AUXILIAR, urlIniciar, VERSAO_AUXILIAR } from '../src/cliente/auxiliar/protocolo';
+import { ALFABETO_CODIGO, ESQUEMA_AUXILIAR, FECHAMENTO_AUXILIAR, lerMsgAuxiliar, lerVersaoPublicada, URL_DOWNLOAD_AUXILIAR, URL_VERSAO_AUXILIAR, normalizarCodigo, novoCodigoSessao, PORTA_AUXILIAR, TAMANHO_CODIGO_SESSAO, URL_AUXILIAR, urlIniciar, VERSAO_AUXILIAR } from '../src/cliente/auxiliar/protocolo';
 import { fonteInicial, planoDeAudio } from '../src/cliente/captura';
 import { pedeCodigo } from '../src/cliente/ui/telaSala';
-import { TEXTO_AUXILIAR, textoEstadoAuxiliar } from '../src/cliente/ui/textos';
+import { textoBaixarAuxiliar, TEXTO_AUXILIAR, textoEstadoAuxiliar } from '../src/cliente/ui/textos';
 
 const RAIZ = join(import.meta.dirname, '..');
 const lerArquivo = (p: string) => readFileSync(join(RAIZ, p), 'utf8');
@@ -495,6 +495,32 @@ describe('aberto pelo site (pragas://), encerrar e tirar o navegador da captura'
 	it('o "pronto" traz a versão do programa (para saber que o pragas:// está instalado)', () => {
 		expect(lerMsgAuxiliar(JSON.stringify({ ...PRONTO, app: '1.2.3' }))).toMatchObject({ app: '1.2.3' });
 		expect(lerMsgAuxiliar(JSON.stringify(PRONTO))).toMatchObject({ app: null });
+	});
+});
+
+describe('baixar e instalar o auxiliar (etapa 3)', () => {
+	it('o link de download e o versao.json estão onde o publicar-auxiliar grava', () => {
+		const script = lerArquivo('scripts/publicar-auxiliar.mjs');
+		expect(URL_DOWNLOAD_AUXILIAR).toBe('/auxiliar/pragas-auxiliar.exe');
+		expect(URL_VERSAO_AUXILIAR).toBe('/auxiliar/versao.json');
+		expect(script).toContain("join(RAIZ, 'public', 'auxiliar')");
+		expect(script).toContain("const ARQUIVO = 'pragas-auxiliar.exe'");
+		expect(script).toContain("'versao.json'");
+		// O auxiliar procura a versão nova no mesmo endereço.
+		expect(lerArquivo('auxiliar/Atualizacao.cs')).toContain('"/auxiliar/versao.json"');
+		expect(lerArquivo('package.json')).toMatch(/"deploy": "node scripts\/publicar-auxiliar\.mjs && /);
+	});
+
+	it('lê o versao.json; o index.html que o Worker devolve para o que não existe vira "não publicado"', () => {
+		expect(lerVersaoPublicada('{"versao":"1.0.0","arquivo":"pragas-auxiliar.exe","sha256":"ab","tamanho":11686090}')).toEqual({ versao: '1.0.0', tamanho: 11686090 });
+		for (const t of ['<!doctype html><html>', '{}', '{"versao":"1.0","tamanho":10}', '{"versao":"1.0.0","tamanho":0}']) expect(lerVersaoPublicada(t), t).toBeNull();
+	});
+
+	it('botão com tamanho e versão, e os 3 passos com o aviso do SmartScreen', () => {
+		expect(textoBaixarAuxiliar({ versao: '1.0.0', tamanho: 11686090 })).toBe('Baixar o auxiliar (11,1 MB, versão 1.0.0)');
+		expect(textoBaixarAuxiliar(null)).toBe('Baixar o auxiliar');
+		expect(TEXTO_AUXILIAR.instalar_passos).toHaveLength(3);
+		expect(TEXTO_AUXILIAR.instalar_passos[1]).toMatch(/Mais informações.*Executar assim mesmo/);
 	});
 });
 

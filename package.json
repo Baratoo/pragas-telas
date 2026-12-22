@@ -6,7 +6,8 @@
 	"scripts": {
 		"dev": "node scripts/dev.mjs",
 		"build": "vite build",
-		"deploy": "vite build && wrangler deploy",
+		"publicar-auxiliar": "node scripts/publicar-auxiliar.mjs",
+		"deploy": "node scripts/publicar-auxiliar.mjs && vite build && wrangler deploy",
 		"cf-typegen": "wrangler types",
 		"lint": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.cliente.json && tsc --noEmit -p tsconfig.testes.json",
 		"test": "vitest run"

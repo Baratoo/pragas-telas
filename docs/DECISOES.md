@@ -250,6 +250,22 @@ Protocolo e segurança: docs/AUXILIAR.md.
 - **Opção ligada por padrão**, porque o caso comum é transmitir um jogo e assistir aos outros no navegador. Para o
   som de uma aba, o site sugere "Do navegador".
 
+## 8e. Instalação, distribuição e atualização do auxiliar (fase 2, etapa 3, 2026-12-22)
+- **Hospedagem no próprio site** (assets estáticos do Worker). Antes de decidir, conferi o limite por arquivo:
+  25 MiB por asset, nos dois planos (<https://developers.cloudflare.com/workers/platform/limits/>, "Individual
+  Static Asset file size", página de 2026-12-17). O exe publicado tem ~11,1 MiB. Assim não há outro serviço, conta
+  nem custo; o download vem do mesmo domínio que a pessoa já confia.
+- **Publicação autocontida, arquivo único, cortada (`TrimMode=partial`) e comprimida.** Sem corte: 33,5 MiB, acima
+  do limite. NativeAOT não dá (exige as ferramentas de C++ do Visual Studio, ausentes aqui). `partial` mantém o nosso
+  assembly inteiro, por causa do COM do WASAPI. Avisos aceitos: IL2050 (suprimido no csproj, com motivo) e um
+  IL2026 interno do .NET (`ComActivator`, usado só para expor classes .NET como servidor COM, o que o auxiliar não
+  faz). O exe cortado foi testado: `listar`, captura real com mistura, instalar/desinstalar e atualizar.
+- **O exe fica fora do git** e é gerado no `npm run deploy` (que passa a exigir o .NET 8 SDK).
+- **Sem argumentos = instalar**, porque é o que acontece no duplo clique. Servir à mão passou a ser `servir`.
+- **Atualização pelo próprio auxiliar, na abertura pelo site**, trocando o exe para a vez seguinte (sem reiniciar
+  no meio de uma transmissão). Só versão maior; HTTPS; SHA-256 e tamanho do `versao.json`.
+- **Sem assinatura de código** (certificado é pago). Por isso os passos explicam o SmartScreen.
+
 ## 9. Ambiente de desenvolvimento
 - A documentação do wrangler diz que ele roda em "macOS 13.5+, Windows 11, and Linux".
   **O Windows 10 não é oficialmente suportado.** Funcionou até agora (instalação, `wrangler types`),

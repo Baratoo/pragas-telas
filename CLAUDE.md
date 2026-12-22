@@ -23,7 +23,8 @@ transmissão** (jogo, vídeo, aba). Sem microfone, sem chat, sem contas.
 - Testes: `npm test` (vitest)
 - Lint/tipos: `npm run lint` (tsc --noEmit)
 - Tipos do Worker: `npm run cf-typegen` (rode após mudar o wrangler.jsonc)
-- Deploy: `npm run deploy` (build + `wrangler deploy`), **só com confirmação explícita do usuário na hora**.
+- Auxiliar publicado: `npm run publicar-auxiliar` (exe autocontido em `public/auxiliar/`, fora do git)
+- Deploy: `npm run deploy` (publicar-auxiliar + build + `wrangler deploy`; precisa do .NET 8 SDK), **só com confirmação explícita do usuário na hora**.
   Senha, `.dev.vars`, `secret put` e como desfazer: docs/DEPLOY.md (passos feitos pelo usuário)
 
 ## Estrutura
@@ -38,10 +39,10 @@ transmissão** (jogo, vídeo, aba). Sem microfone, sem chat, sem contas.
 - Commits no PowerShell 5.1: use `git commit -F arquivo` (aspas duplas em `-m` quebram os argumentos)
 - `src/cliente/auxiliar/`: conexão com o auxiliar, buffer anti-engasgo (`buffer.ts`, puro) e o AudioWorklet
   (`processador.ts`, importado com `?worker&url`)
-- `auxiliar/`: o auxiliar nativo (`dotnet build auxiliar -c Release`; `--dev`, `--tom` para testes; `registrar`/`desregistrar` o `pragas://` em HKCU; log em `%LOCALAPPDATA%\Pragas-Telas\auxiliar.log`). Comandos de
+- `auxiliar/`: o auxiliar nativo (`dotnet build auxiliar -c Release`; `--dev`, `--tom` para testes; sem argumentos instala em `%LOCALAPPDATA%\Pragas-Telas`; `servir` à mão; `instalar`/`desinstalar`/`atualizar`; `registrar`/`desregistrar` o `pragas://` em HKCU; log em `%LOCALAPPDATA%\Pragas-Telas\auxiliar.log`). Comandos de
   diagnóstico do antigo protótipo: `listar`, `excluir`, `incluir`
 - `src/cliente/captura.ts`: captura local com `getDisplayMedia` (capacidade pelo recurso, nunca pelo nome do navegador; testável com mocks)
-- `tests/`: vitest · `docs/`: PRD, protocolo, plano, decisões, TESTES.md (roteiro manual por etapa), DEPLOY.md (senha e deploy)
+- `tests/`: vitest · `docs/`: PRD, protocolo, plano, decisões, TESTES.md (roteiro manual por etapa), DEPLOY.md (senha e deploy), OPERACAO.md (deploy, versão nova do auxiliar, problemas comuns)
 - Nicks na UI: sempre texto (`el()`/`textContent`), nunca `innerHTML` (há teste)
 
 ## Arquitetura (decidida; não mudar sem propor e esperar aprovação)

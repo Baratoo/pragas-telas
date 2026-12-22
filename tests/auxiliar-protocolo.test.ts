@@ -2,9 +2,11 @@
 // Compila com `dotnet build` se o SDK existir; sem SDK, os testes são pulados (com aviso).
 // Usa --tom (tom de teste) e portas de teste: não depende do som do PC nem da porta padrão.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { connect } from 'node:net';
-import { networkInterfaces } from 'node:os';
+import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -308,5 +310,118 @@ describe.skipIf(!temDotnet)('auxiliar: aberto pelo site (pragas://)', () => {
 			spawnSync(EXE, ['desregistrar', '--esquema', esquema]);
 		}
 		expect(spawnSync('reg', ['query', `HKCU\\Software\\Classes\\${esquema}`], { encoding: 'utf8' }).status).not.toBe(0);
+	});
+});
+
+/** Roda o .exe até sair, sem travar o event loop (o servidor HTTP do teste precisa responder). */
+function executar(args: string[]): Promise<{ codigo: number; saida: string }> {
+	return new Promise((r) => {
+		const p = spawn(EXE, args);
+		processos.push(p);
+		let saida = '';
+		p.stdout.setEncoding('utf8').on('data', (d: string) => (saida += d));
+		p.on('exit', (c) => r({ codigo: c ?? -1, saida }));
+	});
+}
+
+describe.skipIf(!temDotnet)('auxiliar: instalação e atualização', () => {
+	const pastas: string[] = [];
+	const novaPasta = () => {
+		const d = mkdtempSync(join(tmpdir(), 'pragas-aux-'));
+		pastas.push(d);
+		return d;
+	};
+	afterAll(() => {
+		for (const d of pastas) rmSync(d, { recursive: true, force: true });
+	});
+
+	it('instalar: copia para a pasta de instalação e registra o pragas:// apontando para a cópia; desinstalar desfaz', async () => {
+		const pasta = novaPasta();
+		const esquema = 'pragas-teste-instalar';
+		try {
+			const r = await executar(['instalar', '--silencioso', '--pasta-instalacao', pasta, '--esquema', esquema]);
+			expect(r.codigo, r.saida).toBe(0);
+			const instalado = join(pasta, 'pragas-auxiliar.exe');
+			expect(existsSync(instalado)).toBe(true);
+			const q = spawnSync('reg', ['query', `HKCU\\Software\\Classes\\${esquema}\\shell\\open\\command`, '/ve'], { encoding: 'utf8' });
+			expect(q.stdout).toContain(`"${instalado}" "%1"`);
+			// A cópia funciona sozinha (no build de dev, a pasta vai junto com a dll).
+			const d = spawnSync(instalado, ['desinstalar', '--silencioso', '--pasta-instalacao', pasta, '--esquema', esquema], { encoding: 'utf8' });
+			expect(d.status, d.stdout).toBe(0);
+			expect(spawnSync('reg', ['query', `HKCU\\Software\\Classes\\${esquema}`], { encoding: 'utf8' }).status).not.toBe(0);
+			await new Promise((r) => setTimeout(r, 3500)); // o exe em uso é apagado pelo cmd 2 s depois
+			expect(existsSync(pasta)).toBe(false);
+		} finally {
+			spawnSync(EXE, ['desregistrar', '--esquema', esquema]);
+		}
+	}, 20000);
+
+	/** Servidor que imita o site: /auxiliar/versao.json e o exe. */
+	async function site(versao: object | ((exe: Buffer) => object), exe: Buffer) {
+		const json = JSON.stringify(typeof versao === 'function' ? versao(exe) : versao);
+		const s = createServer((req, res) => {
+			if (req.url === '/auxiliar/versao.json') res.end(json);
+			else if (req.url === '/auxiliar/pragas-auxiliar.exe') res.end(exe);
+			else res.writeHead(404).end();
+		});
+		await new Promise<void>((r) => s.listen(0, '127.0.0.1', r));
+		const porta = (s.address() as { port: number }).port;
+		return { url: `http://127.0.0.1:${porta}/auxiliar/versao.json`, fechar: () => s.close() };
+	}
+	const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
+	const NOVO = Buffer.from('exe novo de mentira '.repeat(1000));
+
+	async function atualizar(versao: object | ((exe: Buffer) => object), exe = NOVO) {
+		const pasta = novaPasta();
+		writeFileSync(join(pasta, 'pragas-auxiliar.exe'), 'velho');
+		const s = await site(versao, exe);
+		try {
+			const r = await executar(['atualizar', '--silencioso', '--pasta-instalacao', pasta, '--atualizar-de', s.url]);
+			return { ...r, pasta, exe: readFileSync(join(pasta, 'pragas-auxiliar.exe'), 'utf8'), antigo: join(pasta, 'pragas-auxiliar.old.exe'), novo: join(pasta, 'pragas-auxiliar.novo.exe') };
+		} finally {
+			s.fechar();
+		}
+	}
+
+	it('versão maior: baixa, confere o SHA-256 e troca o exe (o antigo vira .old.exe)', async () => {
+		const r = await atualizar((b) => ({ versao: '99.0.0', arquivo: 'pragas-auxiliar.exe', sha256: sha(b), tamanho: b.length }));
+		expect(r.codigo, r.saida).toBe(0);
+		expect(r.exe).toBe(NOVO.toString());
+		expect(readFileSync(r.antigo, 'utf8')).toBe('velho');
+		expect(r.saida).toMatch(/versão 99\.0\.0 instalada/);
+	});
+
+	it('mesma versão ou menor: não baixa nada', async () => {
+		const r = await atualizar((b) => ({ versao: '0.0.1', arquivo: 'pragas-auxiliar.exe', sha256: sha(b), tamanho: b.length }));
+		expect(r.codigo, r.saida).toBe(0);
+		expect(r.exe).toBe('velho');
+		expect(r.saida).toMatch(/já está na última/);
+	});
+
+	it.each([
+		['SHA-256 errado', (b: Buffer) => ({ versao: '99.0.0', arquivo: 'pragas-auxiliar.exe', sha256: 'a'.repeat(64), tamanho: b.length })],
+		['tamanho errado', (b: Buffer) => ({ versao: '99.0.0', arquivo: 'pragas-auxiliar.exe', sha256: sha(b), tamanho: b.length - 1 })],
+		['arquivo fora da pasta', (b: Buffer) => ({ versao: '99.0.0', arquivo: '../pragas-auxiliar.exe', sha256: sha(b), tamanho: b.length })],
+		['arquivo de outro site', (b: Buffer) => ({ versao: '99.0.0', arquivo: 'https://malicioso.com/x.exe', sha256: sha(b), tamanho: b.length })],
+		['json sem versão', (b: Buffer) => ({ arquivo: 'pragas-auxiliar.exe', sha256: sha(b), tamanho: b.length })],
+	])('%s: recusa e mantém o exe atual', async (_nome, versao) => {
+		const r = await atualizar(versao);
+		expect(r.codigo, r.saida).toBe(1);
+		expect(r.exe).toBe('velho');
+		expect(existsSync(r.novo)).toBe(false);
+	});
+
+	it('só baixa por HTTPS (http só no próprio PC)', async () => {
+		const pasta = novaPasta();
+		writeFileSync(join(pasta, 'pragas-auxiliar.exe'), 'velho');
+		const r = await executar(['atualizar', '--silencioso', '--pasta-instalacao', pasta, '--atualizar-de', 'http://exemplo.com/auxiliar/versao.json']);
+		expect(r.codigo).toBe(1);
+		expect(r.saida).toMatch(/endereço recusado/);
+	});
+
+	it('a versão do csproj é a que o "pronto" anuncia e a que o publicar-auxiliar grava', () => {
+		const csproj = readFileSync(join(RAIZ, 'auxiliar', 'pragas-auxiliar.csproj'), 'utf8');
+		expect(csproj).toMatch(/<Version>\d+\.\d+\.\d+<\/Version>/);
+		expect(readFileSync(join(RAIZ, 'scripts', 'publicar-auxiliar.mjs'), 'utf8')).toContain('<Version>');
 	});
 });

@@ -45,6 +45,24 @@ export type MsgAuxiliar =
 	| ({ tipo: 'estado' } & InfoAuxiliar)
 	| { tipo: 'erro'; codigo: string; detalhe?: string };
 
+/** Onde o site publica o auxiliar (scripts/publicar-auxiliar.mjs copia para public/auxiliar/). */
+export const URL_DOWNLOAD_AUXILIAR = '/auxiliar/pragas-auxiliar.exe';
+export const URL_VERSAO_AUXILIAR = '/auxiliar/versao.json';
+
+export type VersaoPublicada = { versao: string; tamanho: number };
+
+/** Lê o /auxiliar/versao.json (o mesmo que o auxiliar usa para se atualizar); null se não for válido. */
+export function lerVersaoPublicada(texto: string): VersaoPublicada | null {
+	try {
+		const o = JSON.parse(texto) as Record<string, unknown>;
+		return typeof o.versao === 'string' && /^\d+\.\d+\.\d+$/.test(o.versao) && typeof o.tamanho === 'number' && o.tamanho > 0
+			? { versao: o.versao, tamanho: o.tamanho }
+			: null;
+	} catch {
+		return null;
+	}
+}
+
 /** Endereço que o Windows entrega ao auxiliar (registrado em HKCU pelo próprio auxiliar). */
 export const ESQUEMA_AUXILIAR = 'pragas';
 export const ALFABETO_CODIGO = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';

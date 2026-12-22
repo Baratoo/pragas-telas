@@ -270,3 +270,46 @@ No fim, para limpar: `pragas-auxiliar.exe desregistrar`.
   "abrindo" (espera, tentativas, desistência, recusas toleradas), `encerrar`, `configurar` e os textos novos.
 - Captura real (fora dos testes, porque depende do som do PC): com um tom tocando em outro processo e
   `excluir_navegador`, chegaram 3,95 s de áudio em 4 s com o tom; sem nada tocando, silêncio.
+
+## Fase 2, etapa 3: baixar, instalar e atualizar o auxiliar
+
+O melhor teste é num **PC sem .NET** (de um amigo, ou uma máquina virtual com Windows 10/11 limpo).
+
+### Preparação (local)
+```powershell
+npm run publicar-auxiliar      # gera public/auxiliar/pragas-auxiliar.exe (~11,1 MiB) e versao.json
+& "$env:LOCALAPPDATA\Pragas-Telas\pragas-auxiliar.exe" desinstalar   # se já tinha instalado (ignore o erro se não)
+npm run dev
+```
+Para o site local, o auxiliar precisa aceitar `localhost`: depois de instalar pelo arquivo baixado (passo 3), rode
+`& "$env:LOCALAPPDATA\Pragas-Telas\pragas-auxiliar.exe" instalar --dev --silencioso` para o `pragas://` levar `--dev`.
+Em produção isso não é preciso.
+
+| # | Faça | Esperado |
+|---|---|---|
+| 1 | Num perfil limpo do Edge/Chrome, entre numa sala e escolha **Auxiliar** | O painel mostra "Instalar o auxiliar (Windows 10 e 11)" **aberto**, com os 3 passos e o botão "Baixar o auxiliar (11,1 MB, versão 1.0.0)". |
+| 2 | Clique em **Baixar o auxiliar** | Baixa `pragas-auxiliar.exe`. Anote se o navegador avisou "não é baixado com frequência" (Manter). |
+| 3 | Abra o arquivo baixado | SmartScreen (se aparecer): "Mais informações" → "Executar assim mesmo" funciona como o passo 2 diz. Aparece a caixa **"Pronto!"**. A pasta `%LOCALAPPDATA%\Pragas-Telas` tem o exe e o log. **Não pediu administrador.** |
+| 4 | (Só no local) rode o `instalar --dev --silencioso` da preparação. Volte ao site e clique em **Abrir o auxiliar** | O navegador pergunta se pode abrir o Pragas Telas; confirme. Conecta. O bloco "Instalar o auxiliar" some quando conectado. |
+| 5 | Recarregue a página e compartilhe com "Auxiliar" | O bloco "Instalar" vem **fechado** (já instalado). O auxiliar abre sozinho no compartilhar. |
+| 6 | Abra de novo o arquivo baixado enquanto transmite pelo auxiliar | "Pronto!" de novo, sem erro (o exe em uso vira `.old.exe`). A transmissão continua. Na próxima abertura, o `.old.exe` some. |
+| 7 | **Atualização:** suba `<Version>` para `1.0.1` no csproj, rode `npm run publicar-auxiliar` e depois `& "$env:LOCALAPPDATA\Pragas-Telas\pragas-auxiliar.exe" atualizar --atualizar-de http://localhost:8787/auxiliar/versao.json` | Log: "baixando a versão 1.0.1 (esta é a 1.0.0)" e "versão 1.0.1 instalada". Compartilhe de novo: o `pronto` traz `"app":"1.0.1"` (DevTools → Rede → WS). **Volte o csproj para 1.0.0** e publique de novo. |
+| 8 | Rode `& "$env:LOCALAPPDATA\Pragas-Telas\pragas-auxiliar.exe" desinstalar` | Caixa "foi removido". A pasta some em ~2 s e `pragas://` deixa de abrir. No site, o 1º compartilhar com "Auxiliar" mostra "Abrindo…" e, em ~20 s, "não encontrado" (a tela segue sem som). Pare e compartilhe de novo: agora usa o **fallback** (áudio do navegador, com aviso), porque o site esqueceu a instalação. |
+| 9 | Sem `npm run publicar-auxiliar` (apague `public/auxiliar/`, rode `npm run build`) | O bloco "Instalar" diz "O arquivo do auxiliar ainda não foi publicado neste site." em vez do botão. |
+
+### Produção (depois de um deploy, com a sua ordem)
+| # | Faça | Esperado |
+|---|---|---|
+| 1 | Abra `https://pragas-telas.pragas-telas.workers.dev/auxiliar/versao.json` | O JSON com versão, SHA-256 e tamanho. |
+| 2 | Repita os passos 1 a 6 acima no site publicado, **num PC sem .NET** | Igual, sem o passo do `--dev`. |
+| 3 | Depois de um deploy com versão maior, compartilhe com o auxiliar e pare; compartilhe de novo | Na 1ª abertura o log mostra a atualização; na 2ª, o `pronto` traz a versão nova. |
+
+### Automatizado (fase 2, etapa 3)
+- `tests/auxiliar-protocolo.test.ts`: `instalar` numa pasta temporária (copia e registra um esquema de teste
+  apontando para a cópia), a cópia roda `desinstalar` (tira o registro e a pasta some); `atualizar` contra um
+  servidor HTTP local: versão maior troca o exe (o antigo vira `.old.exe`), versão igual não baixa, e recusa SHA
+  errado, tamanho errado, arquivo fora da pasta, arquivo de outro site, JSON sem versão e http fora do PC.
+- `tests/auxiliar.test.ts`: caminhos do download iguais aos do script de publicação e do C#, leitura do
+  `versao.json` (o `index.html` do fallback SPA vira "não publicado"), texto do botão e os 3 passos com o SmartScreen.
+- Feito à mão aqui, no exe publicado (cortado): `listar`, instalar/desinstalar numa pasta temporária, `atualizar`
+  contra um servidor local e captura real com mistura (sem Discord e sem o navegador).

@@ -53,7 +53,22 @@ export const TEXTO_AUXILIAR = {
 	dica_aba: 'Para mandar o som de uma aba deste navegador, use "Do navegador".',
 	abrir: 'Abrir o auxiliar',
 	codigo_manual: 'Abriu o auxiliar à mão? Use o código da janela dele',
+	instalar_titulo: 'Instalar o auxiliar (Windows 10 e 11)',
+	instalar_passos: [
+		'Baixe o arquivo e abra. Se o navegador avisar que o arquivo não é baixado com frequência, escolha "Manter".',
+		'Se aparecer "O Windows protegeu o computador" (SmartScreen), clique em "Mais informações" e depois em "Executar assim mesmo". O aviso aparece porque o programa não tem assinatura digital paga.',
+		'Aparece "Pronto!". Volte aqui e clique em "Abrir o auxiliar". Depois disso, ele abre e fecha sozinho com o seu compartilhamento.',
+	],
+	instalar_nota: 'Não precisa de administrador nem de .NET. Fica em %LOCALAPPDATA%\\Pragas-Telas e se atualiza sozinho.',
+	sem_arquivo: 'O arquivo do auxiliar ainda não foi publicado neste site.',
 } as const;
+
+/** "Baixar o auxiliar (11,1 MB, versão 1.0.0)"; sem versao.json, só o texto do botão. */
+export function textoBaixarAuxiliar(publicada: { versao: string; tamanho: number } | null): string {
+	if (!publicada) return 'Baixar o auxiliar';
+	const mb = (publicada.tamanho / 1024 / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+	return `Baixar o auxiliar (${mb} MB, versão ${publicada.versao})`;
+}
 
 /** "chrome.exe" → "chrome". */
 function semExe(nome: string): string {

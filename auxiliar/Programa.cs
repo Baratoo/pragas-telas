@@ -17,8 +17,13 @@ static class Programa
           pragas-auxiliar [opções] pragas://iniciar?token=CODIGO
                              como o site abre o auxiliar: usa o código da URL e fecha sozinho.
                              Da URL só o código é lido; opções só ANTES dela.
+          pragas-auxiliar                             (duplo clique) instala em %LOCALAPPDATA%\Pragas-Telas
+          pragas-auxiliar instalar [--dev]            o mesmo, pelo terminal
+          pragas-auxiliar desinstalar                 tira o registro e apaga a pasta
+          pragas-auxiliar atualizar [--atualizar-de URL]   confere e baixa a versão nova agora
           pragas-auxiliar registrar [--dev]           registra pragas:// para este usuário (sem administrador)
           pragas-auxiliar desregistrar                tira o registro
+          Opções gerais: --pasta-instalacao DIR (testes), --silencioso (sem janelas de aviso)
         Diagnóstico (gravam um WAV nesta pasta):
           pragas-auxiliar listar                      apps com sessão de áudio
           pragas-auxiliar excluir [--pid N]           grava tudo MENOS o Discord (ou o PID dado)
@@ -33,9 +38,25 @@ static class Programa
     [DllImport("kernel32.dll")]
     static extern IntPtr GetStdHandle(int qual);
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int MessageBoxW(IntPtr janela, string texto, string titulo, uint tipo);
+
+    const uint MB_ICONINFORMATION = 0x40, MB_ICONERROR = 0x10;
+
+    /// <summary>--silencioso: sem caixas de aviso (testes e terminal).</summary>
+    static bool silencioso;
+
+    /// <summary>Aviso para quem deu duplo clique (não há console): uma caixa do Windows. Sempre vai para o log também.</summary>
+    static void Avisar(string texto, bool erro = false)
+    {
+        Diario.Escrever(texto.ReplaceLineEndings(" "));
+        if (!silencioso) MessageBoxW(IntPtr.Zero, texto, "Pragas Telas: auxiliar de áudio", erro ? MB_ICONERROR : MB_ICONINFORMATION);
+    }
+
     [MTAThread]
     static int Main(string[] args)
     {
+        args = OpcoesGerais(args);
         // Programa de janela (WinExe): aberto pelo site, não aparece janela nenhuma. Num terminal,
         // usa o console de quem chamou; com a saída redirecionada (testes, `| Out-Host`), escreve nela.
         if (GetStdHandle(-11 /* STD_OUTPUT_HANDLE */) == IntPtr.Zero) AttachConsole(-1 /* ATTACH_PARENT_PROCESS */);
@@ -52,6 +73,10 @@ static class Programa
         {
             return args.FirstOrDefault() switch
             {
+                null => Instalar([]), // duplo clique no arquivo baixado
+                "instalar" => Instalar(args),
+                "desinstalar" => Desinstalar(args),
+                "atualizar" => AtualizarAgora(args),
                 "listar" or "excluir" or "incluir" => Executar(args),
                 "registrar" => Registrar(args),
                 "desregistrar" => Desregistrar(args),
@@ -80,10 +105,81 @@ static class Programa
         return null;
     }
 
+    /// <summary>Tira das opções as que valem para qualquer comando (--pasta-instalacao, --silencioso).</summary>
+    static string[] OpcoesGerais(string[] args)
+    {
+        var resto = new List<string>();
+        for (var i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--silencioso") silencioso = true;
+            else if (args[i] == "--pasta-instalacao" && i + 1 < args.Length && Path.IsPathFullyQualified(args[i + 1])) Instalacao.Pasta = args[++i];
+            else resto.Add(args[i]);
+        }
+        return [.. resto];
+    }
+
+    static int Instalar(string[] args)
+    {
+        Diario.Abrir();
+        try
+        {
+            Instalacao.Instalar(Tem(args, "--dev"), Esquema(args));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Avisar($"Não deu para instalar em {Instalacao.Pasta}:\n{e.Message}\n\nSe o site estiver transmitindo com o auxiliar, pare e tente de novo.", erro: true);
+            return 1;
+        }
+        Diario.Escrever($"Instalado em {Instalacao.ExeInstalado} (versão {Atualizacao.Atual.ToString(3)}); pragas:// registrado.");
+        Avisar("""
+            Pronto! O auxiliar de áudio do Pragas Telas está instalado.
+
+            Volte ao site, escolha "Áudio: Auxiliar (sem Discord)" e clique em "Abrir o auxiliar".
+            Na primeira vez, o navegador pergunta se pode abrir o Pragas Telas: confirme.
+
+            Daqui em diante, ele abre e fecha sozinho junto com o seu compartilhamento.
+            Pode apagar o arquivo que você baixou.
+            """);
+        return 0;
+    }
+
+    static int Desinstalar(string[] args)
+    {
+        Diario.Abrir();
+        try
+        {
+            Instalacao.Desinstalar(Esquema(args));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Avisar($"Não deu para desinstalar: {e.Message}", erro: true);
+            return 1;
+        }
+        Console.WriteLine($"Desinstalado: pragas:// removido e {Instalacao.Pasta} apagada.");
+        if (!silencioso) MessageBoxW(IntPtr.Zero, "O auxiliar de áudio do Pragas Telas foi removido.", "Pragas Telas: auxiliar de áudio", MB_ICONINFORMATION);
+        return 0;
+    }
+
+    static int AtualizarAgora(string[] args)
+    {
+        Diario.Abrir();
+        var de = Valor(args, "--atualizar-de");
+        Uri? endereco = de is null ? Atualizacao.Padrao : Uri.TryCreate(de, UriKind.Absolute, out var u) ? u : null;
+        if (endereco is null)
+        {
+            Console.WriteLine($"Endereço inválido: {de}");
+            return 2;
+        }
+        var r = Atualizacao.Atualizar(endereco, Atualizacao.Atual, Diario.Escrever, CancellationToken.None).GetAwaiter().GetResult();
+        if (r == Atualizacao.Resultado.JaAtualizado) Diario.Escrever($"Atualização: já está na última versão ({Atualizacao.Atual.ToString(3)}).");
+        return r == Atualizacao.Resultado.Falhou ? 1 : 0;
+    }
+
     static int Servir(string[] args)
     {
         var porta = Servidor.PORTA_PADRAO;
         string? token = null;
+        Uri? atualizarDe = null;
         bool dev = false, tom = false, sairSozinho = false;
         var extras = new List<string>();
         for (var i = args.FirstOrDefault() == "servir" ? 1 : 0; i < args.Length; i++)
@@ -110,6 +206,7 @@ static class Programa
                 case "--porta" when int.TryParse(valor, out var p) && p is > 1024 and < 65536: porta = p; i++; break;
                 case "--token" when Codigo.Valido(valor): token = valor; i++; break;
                 case "--origem" when Handshake.OrigemValida(valor): extras.Add(valor); i++; break;
+                case "--atualizar-de" when Uri.TryCreate(valor, UriKind.Absolute, out var u) && Atualizacao.EnderecoPermitido(u): atualizarDe = u; i++; break;
                 default:
                     Console.WriteLine($"Opção inválida: {args[i]}\n\n{USO}");
                     return 2;
@@ -127,6 +224,11 @@ static class Programa
             fim.Cancel();
         };
         Diario.Escrever($"Windows {Versao()}. Manda o som do PC, MENOS o Discord, para a sua transmissão.{(sairSozinho ? "" : " Ctrl+C fecha.")}");
+        if (Instalacao.RodandoDaPastaInstalada) Instalacao.ApagarAntigo(); // sobra de uma atualização
+        // Atualização em segundo plano: só no auxiliar instalado aberto pelo site (ou com --atualizar-de).
+        // No --dev, só com --atualizar-de: o build local não é trocado pelo publicado.
+        var conferir = atualizarDe ?? (sairSozinho && !dev && Instalacao.RodandoDaPastaInstalada ? Atualizacao.Padrao : null);
+        if (conferir is not null) _ = Task.Run(() => Atualizacao.Atualizar(conferir, Atualizacao.Atual, Diario.Escrever, fim.Token));
         try
         {
             var r = new Servidor(new Config(porta, token, origens, tom, sairSozinho), Diario.Escrever).Rodar(fim.Token).GetAwaiter().GetResult();

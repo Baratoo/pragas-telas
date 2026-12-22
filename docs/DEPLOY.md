@@ -69,6 +69,9 @@ npx wrangler secret put SENHA_SERVIDOR
 - Passe o código para a galera **por fora** (no grupo/call). Nunca no git.
 
 ## 3. Deploy de teste
+Desde a fase 2, etapa 3, o `npm run deploy` gera antes o auxiliar (`scripts/publicar-auxiliar.mjs`) e por isso
+precisa do **.NET 8 SDK** na máquina. Versão nova do auxiliar e detalhes: [OPERACAO.md](OPERACAO.md).
+
 Só depois do seu "pode fazer o deploy", o Claude roda:
 ```powershell
 npm run deploy

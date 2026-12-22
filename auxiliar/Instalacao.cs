@@ -18,6 +18,76 @@ static class Instalacao
     public static bool RodandoDaPastaInstalada =>
         string.Equals(Path.GetFullPath(ExeAtual), Path.GetFullPath(ExeInstalado), StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>O exe antigo, renomeado durante uma troca (um exe em uso pode ser renomeado, mas não sobrescrito).</summary>
+    public static string ExeAntigo => Path.Combine(Pasta, "pragas-auxiliar.old.exe");
+
+    /// <summary>
+    /// Copia este auxiliar para a pasta de instalação e registra o pragas:// apontando para a cópia.
+    /// Publicado (arquivo único), só o .exe; num build de desenvolvimento, a pasta inteira (exe + dll).
+    /// </summary>
+    public static void Instalar(bool dev, string esquema = ESQUEMA)
+    {
+        Directory.CreateDirectory(Pasta);
+        if (!RodandoDaPastaInstalada)
+        {
+            ApagarAntigo();
+            // Se houver um auxiliar instalado rodando agora, o exe dele está em uso: renomeia e segue.
+            if (File.Exists(ExeInstalado)) File.Move(ExeInstalado, ExeAntigo, overwrite: true);
+            var origem = Path.GetDirectoryName(ExeAtual)!;
+            var arquivoUnico = !File.Exists(Path.Combine(origem, "pragas-auxiliar.dll"));
+            if (arquivoUnico) File.Copy(ExeAtual, ExeInstalado, overwrite: true);
+            else
+                foreach (var f in Directory.GetFiles(origem))
+                    File.Copy(f, Path.Combine(Pasta, Path.GetFileName(f)), overwrite: true);
+        }
+        Registrar(ExeInstalado, dev, esquema);
+    }
+
+    /// <summary>Tira o registro e apaga a pasta (o próprio exe, se estiver rodando dela, sai logo depois).</summary>
+    public static void Desinstalar(string esquema = ESQUEMA)
+    {
+        Desregistrar(esquema);
+        if (!Directory.Exists(Pasta)) return;
+        var restou = false;
+        foreach (var f in Directory.GetFiles(Pasta))
+        {
+            try
+            {
+                File.Delete(f);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                restou = true; // o exe em uso (este, ou um auxiliar aberto agora)
+            }
+        }
+        if (!restou)
+        {
+            Directory.Delete(Pasta, recursive: true);
+            return;
+        }
+        // Um exe em uso não pode ser apagado por ele mesmo: o cmd apaga a pasta 2 s depois que este sair.
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = Path.Combine(Environment.SystemDirectory, "cmd.exe"),
+            Arguments = $"/c timeout /t 2 /nobreak >nul & rmdir /s /q \"{Pasta}\"",
+            CreateNoWindow = true,
+            UseShellExecute = false,
+        });
+    }
+
+    /// <summary>Apaga o exe antigo de uma troca anterior (se ainda estiver em uso, fica para a próxima).</summary>
+    public static void ApagarAntigo()
+    {
+        try
+        {
+            if (File.Exists(ExeAntigo)) File.Delete(ExeAntigo);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // em uso: um auxiliar antigo ainda está aberto
+        }
+    }
+
     /// <summary>
     /// Registra `esquema://` em HKCU\Software\Classes (só para este usuário; não precisa de administrador).
     /// O comando passa a URL como ÚLTIMO argumento, entre aspas: "exe" [--dev] "%1".

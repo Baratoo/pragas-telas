@@ -5,6 +5,7 @@ import './ui/tema.css';
 import './ui/estilo.css';
 import type { IdSala, MsgLobby, SalaLobby } from '../compartilhado/protocolo';
 import { ControleAuxiliar } from './auxiliar/controle';
+import { lerVersaoPublicada, URL_VERSAO_AUXILIAR } from './auxiliar/protocolo';
 import { Captura, capacidade, detectarSuporteAudio, fonteInicial, planoDeAudio, type DispositivosMidia, type FonteAudio, type PlanoAudio, type ResultadoCaptura } from './captura';
 import { Conexao } from './conexao';
 import { detectarCodecEficiente } from './rtc/codecs';
@@ -462,6 +463,14 @@ addEventListener('pagehide', () => {
 		// ignora
 	}
 	sala.valoresAuxiliar(auxiliar.codigoLembrado, auxiliar.atraso, auxiliar.excluirNavegador);
+	// Tamanho e versão no botão "Baixar o auxiliar" (o mesmo versao.json que o auxiliar usa para se atualizar).
+	void fetch(URL_VERSAO_AUXILIAR, { cache: 'no-cache' })
+		.then(async (r) => {
+			// O Worker responde index.html (SPA) para o que não existe: JSON inválido = não publicado.
+			const v = r.ok ? lerVersaoPublicada(await r.text()) : null;
+			sala.versaoAuxiliar(v, v !== null);
+		})
+		.catch(() => sala.versaoAuxiliar(null, true)); // sem rede agora: deixa o link, que pode funcionar depois
 	sala.auxiliar(auxiliar.estado, null, null, auxiliar.instalado);
 	definirFonte(fonteInicial(salva, cap), false);
 }

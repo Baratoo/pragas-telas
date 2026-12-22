@@ -12,6 +12,8 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <!-- Só roda no Windows: o aviso de API específica de plataforma não ajuda aqui. -->
-    <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <!-- IL2050 (publicação cortada): avisa que P/Invoke com interfaces COM pode perder tipos no corte.
+         TrimMode=partial mantém este assembly inteiro, e o exe cortado foi testado (listar/excluir/servir). -->
+    <NoWarn>$(NoWarn);CA1416;IL2050</NoWarn>
   </PropertyGroup>
 </Project>

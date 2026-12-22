@@ -4,13 +4,13 @@ import { LIMITE_POR_SALA, type Membro, type SalaLobby } from '../../compartilhad
 import { fracaoDoMedidor, MAX_ATRASO_MS } from '../auxiliar/buffer';
 import type { EstadoAuxiliar } from '../auxiliar/conexao';
 import type { MsgDoProcessador } from '../auxiliar/processador';
-import type { InfoAuxiliar } from '../auxiliar/protocolo';
+import { URL_DOWNLOAD_AUXILIAR, type InfoAuxiliar, type VersaoPublicada } from '../auxiliar/protocolo';
 import type { Capacidade, FonteAudio } from '../captura';
 import { estimativaUpload, type Qualidade } from '../rtc/qualidade';
 import type { EstadoAssistir } from '../rtc/transporte';
 import { el, iconeSom } from './dom';
 import { itemMembro } from './telaLobby';
-import { textoEstadoAuxiliar, TEXTO_AUXILIAR, TEXTO_SALA } from './textos';
+import { textoBaixarAuxiliar, textoEstadoAuxiliar, TEXTO_AUXILIAR, TEXTO_SALA } from './textos';
 
 export type AcoesSala = {
 	aoSair(): void;
@@ -64,6 +64,8 @@ export type TelaSala = {
 	auxiliar(estado: EstadoAuxiliar, info: InfoAuxiliar | null, erroCaptura: string | null, instalado: boolean): void;
 	/** Medidor de nível do áudio do auxiliar (chega a cada 100 ms). */
 	nivelAuxiliar(m: MsgDoProcessador): void;
+	/** Versão publicada do auxiliar (do /auxiliar/versao.json). `existe: false`: o site não tem o arquivo. */
+	versaoAuxiliar(publicada: VersaoPublicada | null, existe: boolean): void;
 	/** Valores lembrados: código, atraso e "tirar o som deste navegador". */
 	valoresAuxiliar(codigo: string, atrasoMs: number, excluirNavegador: boolean): void;
 };
@@ -271,7 +273,21 @@ export function criarTelaSala(acoes: AcoesSala, cap: Capacidade): TelaSala {
 	const dicaAba = el('p', { class: 'discreto' }, TEXTO_AUXILIAR.dica_aba);
 	// O código à mão fica escondido: com o pragas:// o site gera e entrega o código sozinho.
 	const manual = el('details', { class: 'auxiliar-manual' }, el('summary', { class: 'discreto' }, TEXTO_AUXILIAR.codigo_manual), formCodigo);
-	const painelAuxiliar = el('div', { class: 'auxiliar' }, estadoAuxiliar, linhaOpcoes, dicaAba, manual, linhaAudio);
+	// Instalar: 3 passos, com o aviso do SmartScreen. Aberto enquanto o auxiliar nunca conectou neste navegador.
+	const linkBaixar = el('a', { class: 'botao botao-pequeno', href: URL_DOWNLOAD_AUXILIAR, download: 'pragas-auxiliar.exe' }, textoBaixarAuxiliar(null));
+	const semArquivo = el('p', { class: 'discreto' }, TEXTO_AUXILIAR.sem_arquivo);
+	semArquivo.hidden = true;
+	const instalar = el(
+		'details',
+		{ class: 'auxiliar-manual' },
+		el('summary', { class: 'discreto' }, TEXTO_AUXILIAR.instalar_titulo),
+		el('ol', { class: 'auxiliar-passos' }, ...TEXTO_AUXILIAR.instalar_passos.map((p) => el('li', {}, p))),
+		linkBaixar,
+		semArquivo,
+		el('p', { class: 'discreto' }, TEXTO_AUXILIAR.instalar_nota),
+	);
+	let instaladoAntes: boolean | null = null;
+	const painelAuxiliar = el('div', { class: 'auxiliar' }, estadoAuxiliar, linhaOpcoes, dicaAba, instalar, manual, linhaAudio);
 	painelAuxiliar.hidden = true;
 
 	// Qualidade: vale antes e durante a transmissão (muda na hora para quem já assiste).
@@ -604,6 +620,11 @@ export function criarTelaSala(acoes: AcoesSala, cap: Capacidade): TelaSala {
 			const procurando = estado === 'conectando' || estado === 'abrindo' || estado === 'reconectando' || estado === 'nao_encontrado';
 			pontoAuxiliar.className = `auxiliar-ponto${ok ? ' auxiliar-ponto-ok' : procurando ? ' auxiliar-ponto-procurando' : ''}`;
 			botaoAbrir.hidden = estado === 'conectado' || estado === 'abrindo';
+			instalar.hidden = estado === 'conectado';
+			if (instalado !== instaladoAntes) {
+				instalar.open = !instalado; // só quando muda: não briga com quem abriu ou fechou à mão
+				instaladoAntes = instalado;
+			}
 			manual.hidden = !pedeCodigo(estado);
 			if (estado === 'codigo_incorreto' || estado === 'sem_codigo') manual.open = true;
 			linhaAudio.hidden = estado !== 'conectado';
@@ -617,6 +638,11 @@ export function criarTelaSala(acoes: AcoesSala, cap: Capacidade): TelaSala {
 			barraNivel.style.width = `${pct}%`;
 			medidor.setAttribute('aria-valuenow', String(pct));
 			detalheNivel.textContent = `buffer ${m.bufferMs} ms${m.engasgos ? ` · ${m.engasgos} engasgo(s)` : ''}`;
+		},
+		versaoAuxiliar(publicada, existe) {
+			linkBaixar.textContent = textoBaixarAuxiliar(publicada);
+			linkBaixar.hidden = !existe;
+			semArquivo.hidden = existe;
 		},
 		valoresAuxiliar(codigo, atrasoMs, excluirNavegador) {
 			campoCodigo.value = codigo;

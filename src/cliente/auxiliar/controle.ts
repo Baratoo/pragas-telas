@@ -56,7 +56,12 @@ export class ControleAuxiliar {
 				return () => clearTimeout(id);
 			},
 		});
+		let anterior: EstadoAuxiliar = 'desligado';
 		this.conexao.aoEstado((e) => {
+			// Abriu o pragas:// e nada respondeu em ~20 s: provavelmente foi desinstalado. Esquece a instalação,
+			// para o próximo "Compartilhar" cair no fallback em vez de tentar abrir de novo.
+			if (anterior === 'abrindo' && e === 'nao_encontrado') gravar(CHAVE_INSTALADO, null);
+			anterior = e;
 			// Caiu ou trocou: o que sobrou no buffer é áudio velho.
 			if (e !== 'conectado') this.trilha?.limpar();
 			if (e === 'codigo_incorreto') gravar(CHAVE_CODIGO, null); // o auxiliar abriu de novo com outro código

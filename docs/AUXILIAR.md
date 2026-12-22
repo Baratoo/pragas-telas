@@ -28,7 +28,7 @@ O site funciona igual sem o auxiliar. O auxiliar só entra quando a pessoa escol
 
 ```powershell
 dotnet build auxiliar -c Release
-auxiliar/bin/Release/net8.0/pragas-auxiliar.exe            # produção: só aceita o site publicado
+auxiliar/bin/Release/net8.0/pragas-auxiliar.exe servir     # à mão, produção: só aceita o site publicado (sem argumentos, ele se INSTALA)
 auxiliar/bin/Release/net8.0/pragas-auxiliar.exe --dev      # aceita também http://localhost:8787
 auxiliar/bin/Release/net8.0/pragas-auxiliar.exe registrar --dev   # registra o pragas:// apontando para este exe (com --dev)
 auxiliar/bin/Release/net8.0/pragas-auxiliar.exe desregistrar
@@ -38,6 +38,26 @@ Opções: `--porta N`, `--dev`, `--origem URL` (pode repetir), `--token CODIGO` 
 teste no lugar do som do PC) e `--sair-sozinho`. O endereço `pragas://…` precisa ser o **último** argumento, e
 só `pragas://iniciar?token=<6 a 32 caracteres do alfabeto>` é aceito; qualquer outra coisa sai com código 2.
 O endereço não muda origens, porta nem nada além do código.
+## Instalação e atualização (fase 2, etapa 3)
+- **Distribuição:** `npm run publicar-auxiliar` gera um `.exe` autocontido (não precisa de .NET), arquivo único,
+  cortado e comprimido: ~11,1 MiB. Vai em `public/auxiliar/` e é servido pelo próprio site, em
+  `/auxiliar/pragas-auxiliar.exe`, com `/auxiliar/versao.json` ao lado. Limite da Cloudflare: 25 MiB por asset
+  (fonte e detalhes em docs/OPERACAO.md).
+- **1ª execução** (duplo clique no arquivo baixado, sem argumentos): copia-se para `%LOCALAPPDATA%\Pragas-Telas`,
+  registra o `pragas://` apontando para a cópia e mostra "Pronto!". Se houver um auxiliar instalado rodando, o exe
+  dele é renomeado para `.old.exe` (um exe em uso pode ser renomeado, não sobrescrito). Não precisa de administrador.
+- **No site:** o painel do auxiliar tem "Instalar o auxiliar", aberto enquanto ele nunca conectou neste navegador,
+  com o botão **Baixar o auxiliar** (tamanho e versão lidos do `versao.json`) e 3 passos, incluindo o aviso do
+  SmartScreen ("Mais informações" → "Executar assim mesmo"). Sem o arquivo publicado (dev), avisa em vez do botão.
+- **Atualização automática:** aberto pelo site, o auxiliar instalado confere o `versao.json` em segundo plano. Com
+  versão maior, baixa, confere tamanho e SHA-256 e troca o exe para a próxima abertura. Regras de segurança:
+  - só HTTPS (http só em 127.0.0.1/localhost, nos testes e no dev) e só do endereço do `versao.json`;
+  - o nome do arquivo é simples (sem `/`, `..` ou outro site) e termina em `.exe`; tamanho até 64 MiB;
+  - nunca fica sem exe: se a troca falhar no meio, o antigo volta;
+  - quem controla o site já controla o botão de download, então a confiança é a mesma do download manual.
+    O SHA-256 protege contra arquivo corrompido ou cortado. Sem assinatura de código (seria paga).
+- **Desinstalar:** `pragas-auxiliar.exe desinstalar` tira o registro e apaga a pasta.
+
 ## Segurança
 O perigo é **outro site** aberto no navegador conectar ao auxiliar e ouvir o som do PC.
 

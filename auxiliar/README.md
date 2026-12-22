@@ -13,13 +13,28 @@ dotnet build auxiliar -c Release
 
 O executável fica em `auxiliar/bin/Release/net8.0/pragas-auxiliar.exe`.
 
-## Servidor para o site (padrão)
+## Publicar (o .exe que os amigos baixam)
+```powershell
+npm run publicar-auxiliar   # autocontido, arquivo único, cortado: public/auxiliar/pragas-auxiliar.exe + versao.json
+```
+Não precisa de .NET em quem baixa. Para soltar uma versão nova, suba `<Version>` em `pragas-auxiliar.csproj`
+antes do deploy: os auxiliares instalados se atualizam sozinhos (docs/OPERACAO.md).
+
+## Servidor para o site
+É um programa de janela: **sem argumentos, ele se instala** (é o duplo clique de quem baixou). Para servir, use
+`servir` (ou qualquer opção):
+
 ```powershell
 $exe = "auxiliar/bin/Release/net8.0/pragas-auxiliar.exe"
-& $exe              # só aceita o site publicado; mostra o CÓDIGO para digitar no site
-& $exe --dev        # aceita também http://localhost:8787
-& $exe --dev --tom  # tom de teste de 440 Hz no lugar do som do PC
+& $exe servir              # só aceita o site publicado; mostra o CÓDIGO para digitar no site
+& $exe --dev               # aceita também http://localhost:8787
+& $exe --dev --tom         # tom de teste de 440 Hz no lugar do som do PC
+& $exe registrar --dev     # pragas:// passa a abrir ESTE exe com --dev (para testar o site local)
+& $exe instalar --dev      # copia para %LOCALAPPDATA%\Pragas-Telas e registra (com --dev)
+& $exe desinstalar         # tira o registro e apaga a pasta
+& $exe atualizar           # confere a versão publicada agora
 ```
+O log fica em `%LOCALAPPDATA%\Pragas-Telas\auxiliar.log`.
 
 ## Diagnóstico (do antigo protótipo)
 Gravam 20 s num WAV nesta pasta. Os WAVs ficam fora do git, porque podem conter vozes: apague-os depois.

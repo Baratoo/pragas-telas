@@ -14,9 +14,13 @@ export type EstatisticaEnvio = {
 	codificador: string;
 	/** null quando o navegador não informa */
 	hardware: boolean | null;
+	/** tempo médio de codificação por quadro desde a leitura anterior, em ms (null na primeira) */
+	msQuadro: number | null;
+	/** estimativa de banda de saída desta conexão (availableOutgoingBitrate), em bits/s; null se não houver */
+	banda: number | null;
 };
 
-export type Amostra = { bytes: number; ms: number };
+export type Amostra = { bytes: number; ms: number; quadros?: number; codificacao?: number };
 
 type Registro = Record<string, unknown>;
 
@@ -26,9 +30,11 @@ export function resumirEnvio(relatorio: Iterable<unknown>, anterior: Amostra | n
 	const v = itens.find((s) => s.type === 'outbound-rtp' && s.kind === 'video');
 	if (!v || typeof v.frameWidth !== 'number') return null;
 	const num = (x: unknown) => (typeof x === 'number' ? x : 0);
-	const amostra = { bytes: num(v.bytesSent), ms: num(v.timestamp) };
+	const amostra = { bytes: num(v.bytesSent), ms: num(v.timestamp), quadros: num(v.framesEncoded), codificacao: num(v.totalEncodeTime) };
 	const dt = anterior ? amostra.ms - anterior.ms : 0;
 	const codec = itens.find((s) => s.type === 'codec' && s.id === v.codecId);
+	const par = itens.find((s) => s.type === 'candidate-pair' && s.nominated === true && typeof s.availableOutgoingBitrate === 'number');
+	const quadros = anterior?.quadros !== undefined ? amostra.quadros - anterior.quadros : 0;
 	return {
 		amostra,
 		estat: {
@@ -40,6 +46,8 @@ export function resumirEnvio(relatorio: Iterable<unknown>, anterior: Amostra | n
 			codec: typeof codec?.mimeType === 'string' ? codec.mimeType.replace(/^video\//, '') : '?',
 			codificador: typeof v.encoderImplementation === 'string' ? v.encoderImplementation : '?',
 			hardware: typeof v.powerEfficientEncoder === 'boolean' ? v.powerEfficientEncoder : null,
+			msQuadro: quadros > 0 ? Math.round(((amostra.codificacao - (anterior?.codificacao ?? 0)) / quadros) * 1000 * 100) / 100 : null,
+			banda: par ? (par.availableOutgoingBitrate as number) : null,
 		},
 	};
 }

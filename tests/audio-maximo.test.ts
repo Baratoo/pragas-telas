@@ -101,15 +101,15 @@ describe('preset Máximo', () => {
 		expect(ehQualidade('maximo')).toBe(true);
 	});
 
-	it('Jogo e Texto não mudaram, e o padrão continua Jogo', () => {
+	it('Jogo e Texto não mudaram, e o padrão agora é Máximo (com a proteção de orcamento.ts)', () => {
 		expect(PERFIS.jogo).toMatchObject({ maxBitrate: 5_000_000, maxFramerate: 30, preferirHardware: false });
 		expect(PERFIS.texto).toMatchObject({ maxBitrate: 3_000_000, maxFramerate: 15, preferirHardware: false });
-		expect(QUALIDADE_PADRAO).toBe('jogo');
+		expect(QUALIDADE_PADRAO).toBe('maximo');
 	});
 
 	it('estimativa de upload', () => {
-		expect(estimativaUpload('maximo')).toBe('~10 Mbps por pessoa');
-		expect(estimativaUpload('jogo')).toBe('~5 Mbps por pessoa');
+		expect(estimativaUpload('maximo')).toBe('até 10 Mbps por pessoa');
+		expect(estimativaUpload('jogo')).toBe('até 5 Mbps por pessoa');
 	});
 });
 
@@ -167,6 +167,7 @@ describe('codec em hardware', () => {
 		const enviadas: MensagemCliente[] = [];
 		const t = new TransporteP2P({ enviar: (m) => enviadas.push(m), criarConexao, iceServers: [], codecEficiente: () => ({ mime: 'video/H264', codecs: lista }) });
 		const video = { kind: 'video', contentHint: '', stop() {} };
+		t.definirQualidade('jogo'); // o padrão é Máximo; começa fora dele
 		t.definirTransmissao({ getTracks: () => [video] } as unknown as MediaStream);
 		t.receber({ tipo: 'pedido_assistir', de: 'B' });
 		await esperar();
@@ -194,8 +195,21 @@ describe('estatísticas do envio', () => {
 		const a = resumirEnvio(relatorio(1_000_000, 1000), null)!;
 		expect(a.estat.bitrate).toBeNull();
 		const b = resumirEnvio(relatorio(3_000_000, 3000), a.amostra)!;
-		expect(b.estat).toEqual({ largura: 1920, altura: 1080, fps: 60, bitrate: 8_000_000, limitacao: 'cpu', codec: 'H264', codificador: 'NVIDIA', hardware: true });
+		expect(b.estat).toEqual({ largura: 1920, altura: 1080, fps: 60, bitrate: 8_000_000, limitacao: 'cpu', codec: 'H264', codificador: 'NVIDIA', hardware: true, msQuadro: null, banda: null });
 		expect(textoEstatistica(b.estat)).toBe('1920×1080 · 60 fps · 8 Mbps · limitado pelo PC · H264 (NVIDIA, hardware)');
+	});
+
+	it('tempo de codificação por quadro e banda estimada do par de candidatos escolhido', () => {
+		const rel = (quadros: number, segundos: number, ts: number) => [
+			{ type: 'candidate-pair', nominated: false, availableOutgoingBitrate: 99 },
+			{ type: 'candidate-pair', nominated: true, availableOutgoingBitrate: 7_500_000 },
+			{ type: 'outbound-rtp', kind: 'video', frameWidth: 1920, frameHeight: 1080, framesPerSecond: 60, bytesSent: ts * 1000, timestamp: ts, framesEncoded: quadros, totalEncodeTime: segundos },
+		];
+		const a = resumirEnvio(rel(100, 0.5, 1000), null)!;
+		expect(a.estat.msQuadro).toBeNull();
+		const b = resumirEnvio(rel(220, 1.42, 3000), a.amostra)!;
+		expect(b.estat.msQuadro).toBe(7.67); // 0,92 s / 120 quadros
+		expect(b.estat.banda).toBe(7_500_000);
 	});
 
 	it('sem vídeo codificado ainda: null', () => {

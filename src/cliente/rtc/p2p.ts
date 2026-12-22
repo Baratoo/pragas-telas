@@ -12,6 +12,7 @@
 import type { MensagemCliente } from '../../compartilhado/protocolo';
 import { opusEstereo, preferirCodec, type TransceptorRtp } from './codecs';
 import { resumirEnvio, type Amostra, type EstatisticaEnvio } from './estatisticas';
+import { OrcamentoEnvio, type Limites } from './orcamento';
 import { aplicarDica, aplicarNoEmissor, PERFIS, QUALIDADE_PADRAO, type EmissorRtp, type Qualidade } from './qualidade';
 import type { EstadoAssistir, MsgTransporte, Transporte } from './transporte';
 
@@ -73,7 +74,7 @@ type Par = {
 	remotaPronta: boolean;
 };
 
-type Saida = Par & { amostra: Amostra | null };
+type Saida = Par & { amostra: Amostra | null; conectadaEm: number | null };
 
 type Entrada = Par & {
 	estado: EstadoAssistir;
@@ -89,6 +90,7 @@ export class TransporteP2P implements Transporte {
 	private ouvirEstado: (alvo: string, estado: EstadoAssistir) => void = () => {};
 	private ouvirMidia: (alvo: string, stream: MediaStream) => void = () => {};
 	private readonly op: OpcoesP2P;
+	private readonly orcamento = new OrcamentoEnvio();
 
 	constructor(opcoes: OpcoesP2P) {
 		this.op = opcoes;
@@ -106,6 +108,7 @@ export class TransporteP2P implements Transporte {
 
 	definirTransmissao(stream: MediaStream | null): void {
 		this.stream = stream;
+		this.orcamento.zerar();
 		if (!stream) for (const id of [...this.saidas.keys()]) this.encerrarEspectador(id);
 		else aplicarDica(this.faixaVideo(), PERFIS[this.qualidade]);
 	}
@@ -113,6 +116,7 @@ export class TransporteP2P implements Transporte {
 	definirQualidade(q: Qualidade): void {
 		const codecAntes = this.codecPreferido()?.mime;
 		this.qualidade = q;
+		this.orcamento.zerar();
 		aplicarDica(this.faixaVideo(), PERFIS[q]);
 		if (this.codecPreferido()?.mime !== codecAntes) {
 			// setCodecPreferences só vale numa negociação nova: refaz cada conexão com outra oferta
@@ -120,7 +124,7 @@ export class TransporteP2P implements Transporte {
 			for (const id of [...this.saidas.keys()]) void this.atenderPedido(id);
 			return;
 		}
-		for (const par of this.saidas.values()) if (par.pc) this.aplicarQualidade(par.pc);
+		this.reaplicarTodos();
 	}
 
 	qualidadeAtual(): Qualidade {
@@ -141,7 +145,23 @@ export class TransporteP2P implements Transporte {
 				}
 			}),
 		);
+		// Orçamento de envio: só as conexões que já mandam vídeo opinam (as novas ainda não têm leitura).
+		const agora = Date.now();
+		const leituras = [...resultado].map(([id, e]) => {
+			const desde = this.saidas.get(id)?.conectadaEm;
+			return { bitrate: e.bitrate, banda: e.banda, msQuadro: e.msQuadro, limitacao: e.limitacao, idadeMs: desde ? agora - desde : 0 };
+		});
+		if (this.orcamento.avaliar(leituras, PERFIS[this.qualidade])) this.reaplicarTodos();
 		return resultado;
+	}
+
+	protecao(): Limites | null {
+		return this.saidas.size ? this.orcamento.limites(PERFIS[this.qualidade], this.saidas.size) : null;
+	}
+
+	/** O número de espectadores ou o orçamento mudou: novos limites em todas as conexões. */
+	private reaplicarTodos(): void {
+		for (const par of this.saidas.values()) if (par.pc) this.aplicarQualidade(par.pc);
 	}
 
 	private codecPreferido(): { mime: string; codecs: readonly RTCRtpCodec[] } | null {
@@ -157,8 +177,10 @@ export class TransporteP2P implements Transporte {
 		const faixa = this.faixaVideo() as (MediaStreamTrack & { getSettings?: () => MediaTrackSettings }) | undefined;
 		const altura = faixa?.getSettings?.().height;
 		const qualidade = this.qualidade;
+		const lim = this.orcamento.limites(PERFIS[qualidade], Math.max(1, this.saidas.size));
+		const perfil = { ...PERFIS[qualidade], maxBitrate: lim.maxBitrate, maxFramerate: lim.maxFramerate };
 		for (const emissor of pc.getSenders()) {
-			void aplicarNoEmissor(emissor, PERFIS[qualidade], altura).then((ok) => {
+			void aplicarNoEmissor(emissor, perfil, altura).then((ok) => {
 				// Diagnóstico (F12 → Console, nível Verbose): os parâmetros que o navegador aceitou de fato.
 				if (!ok || typeof window === 'undefined') return;
 				const p = emissor.getParameters() as RTCRtpSendParameters & { degradationPreference?: string };
@@ -176,6 +198,7 @@ export class TransporteP2P implements Transporte {
 		if (!par) return;
 		this.saidas.delete(id);
 		fechar(par.pc);
+		this.reaplicarTodos(); // sobrou upload para quem ficou
 	}
 
 	private async atenderPedido(espectador: string): Promise<void> {
@@ -183,8 +206,9 @@ export class TransporteP2P implements Transporte {
 		if (!stream) return; // já parei de compartilhar: o servidor descarta o pedido
 		this.encerrarEspectador(espectador); // pedido repetido = recomeçar do zero
 		const pc = this.op.criarConexao({ iceServers: this.op.iceServers });
-		const par: Saida = { pc, fila: [], remotaPronta: false, amostra: null };
+		const par: Saida = { pc, fila: [], remotaPronta: false, amostra: null, conectadaEm: null };
 		this.saidas.set(espectador, par);
+		this.reaplicarTodos(); // mais um espectador: divide o upload já, antes de a nova cópia começar
 
 		pc.onicecandidate = (e) => {
 			if (e.candidate) this.sinal(espectador, { papel: 'emissor', candidato: e.candidate.toJSON() });
@@ -193,7 +217,10 @@ export class TransporteP2P implements Transporte {
 			if (this.saidas.get(espectador) !== par) return;
 			if (pc.connectionState === 'failed') this.encerrarEspectador(espectador);
 			// Reaplica ao conectar: antes disso alguns navegadores ainda não têm os parâmetros.
-			else if (pc.connectionState === 'connected') this.aplicarQualidade(pc);
+			else if (pc.connectionState === 'connected') {
+				par.conectadaEm = Date.now();
+				this.aplicarQualidade(pc);
+			}
 		};
 		// Vídeo e áudio (se houver) na mesma conexão, no mesmo stream.
 		for (const faixa of stream.getTracks()) pc.addTrack(faixa, stream);

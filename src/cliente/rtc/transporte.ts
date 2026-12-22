@@ -2,6 +2,7 @@
 // Hoje a implementação é P2P em mesh (p2p.ts); no futuro pode virar SFU sem mexer na UI.
 import type { MsgFimAssistir, MsgPedidoAssistir, MsgSinalServidor } from '../../compartilhado/protocolo';
 import type { EstatisticaEnvio } from './estatisticas';
+import type { Limites } from './orcamento';
 import type { Qualidade } from './qualidade';
 
 /** Estado de uma tela que estou assistindo. */
@@ -23,6 +24,8 @@ export interface Transporte {
 	qualidadeAtual(): Qualidade;
 	/** Números reais do envio para cada espectador (só os que já recebem vídeo). */
 	estatisticas(): Promise<Map<string, EstatisticaEnvio>>;
+	/** Limites que cada espectador recebe agora (o upload dividido); null sem espectadores. */
+	protecao(): Limites | null;
 
 	// ----- quem assiste -----
 	/** Começa a assistir `alvo` (manda `assistir`). Chamar de novo reinicia (tentar de novo). */

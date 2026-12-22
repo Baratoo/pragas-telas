@@ -34,12 +34,14 @@ export const PERFIS: Record<Qualidade, Perfil> = {
 	maximo: { contentHint: 'motion', maxBitrate: 10_000_000, maxFramerate: 60, alturaMax: 1440, degradationPreference: 'maintain-resolution', preferirHardware: true },
 };
 
-/** "~10 Mbps por pessoa": upload que o preset pode usar para cada espectador. */
+/** "até 10 Mbps por pessoa": teto do preset por espectador (orcamento.ts divide o upload entre vários). */
 export function estimativaUpload(q: Qualidade): string {
-	return `~${(PERFIS[q].maxBitrate / 1e6).toLocaleString('pt-BR')} Mbps por pessoa`;
+	return `até ${(PERFIS[q].maxBitrate / 1e6).toLocaleString('pt-BR')} Mbps por pessoa`;
 }
 
-export const QUALIDADE_PADRAO: Qualidade = 'jogo';
+// Máximo por padrão (2026-12-22), protegido pelo orçamento de envio (orcamento.ts): com 3 ou mais
+// espectadores, ou internet/PC no limite, cada cópia recebe menos bitrate e, abaixo de 5 Mbps, 30 fps.
+export const QUALIDADE_PADRAO: Qualidade = 'maximo';
 
 export function ehQualidade(v: unknown): v is Qualidade {
 	return v === 'texto' || v === 'jogo' || v === 'maximo';
